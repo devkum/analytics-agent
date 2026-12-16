@@ -5,12 +5,13 @@ DQIssue is one problem found by a check (e.g. "orders.city is empty in 630 rows"
 DQReport is the full list plus an overall quality score.
 DateOrderRule describes a business rule like "a delivery can't happen before its order".
 
-Day 2 adds CleaningStep (a proposed fix, waiting for your approval) to this file.
+Day 2 added the AI's issue explanations and CleaningStep (a proposed fix,
+waiting for your approval) at the bottom.
 """
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Severity = Literal["high", "medium", "low"]
 
@@ -47,3 +48,70 @@ class DateOrderRule(BaseModel):
     later_table: str
     later_column: str
     join_column: str | None = None  # needed when the two columns are in different tables
+
+
+# ---------------------------------------------------------------------------
+# Day 2: what Claude adds to the data quality report
+# ---------------------------------------------------------------------------
+
+class IssueExplanation(BaseModel):
+    issue_number: int = Field(description="The number of the issue in the list you were given.")
+    explanation: str = Field(description="One or two sentences: what this means for the business and for analysis.")
+
+
+class IssueExplanations(BaseModel):
+    """Claude's reply to the quality agent: one explanation per issue."""
+
+    items: list[IssueExplanation]
+
+
+class ProposedStep(BaseModel):
+    """One cleaning step as Claude proposes it (before code checks it)."""
+
+    table: str = Field(description="The table this step cleans.")
+    title: str = Field(description="Short name, e.g. 'Remove exact duplicate orders'.")
+    why: str = Field(description="One or two sentences: why, and what the trade-off is.")
+    sql: str = Field(description="One SELECT that reads from {input} and returns the same columns in the same order.")
+    fixes_issues: list[int] = Field(description="Numbers of the issues this step fixes.")
+
+
+class SkippedIssue(BaseModel):
+    issue_number: int
+    reason: str = Field(description="Why no cleaning step is proposed for this issue.")
+
+
+class CleaningProposal(BaseModel):
+    """Claude's reply to the transform agent."""
+
+    steps: list[ProposedStep]
+    not_fixed: list[SkippedIssue] = Field(description="Issues deliberately left alone, with the reason.")
+
+
+StepStatus = Literal["proposed", "approved", "edited", "rejected", "reverted"]
+
+
+class CleaningStep(BaseModel):
+    """
+    A cleaning step as the app tracks it: Claude's proposal, plus what code
+    measured and what you decided. Steps never change the raw tables: each
+    applied step writes its own new table (clean_<table>_<step_id>), so any
+    step can be undone by rebuilding without it.
+    """
+
+    step_id: str                     # s1, s2, ...
+    table: str
+    title: str
+    why: str
+    sql: str                         # the SQL that will run ({input} = the table before this step)
+    original_sql: str                # what Claude proposed, kept for the audit trail
+    fixes_issues: list[int] = []
+    status: StepStatus = "proposed"  # approved and edited both mean "you said yes"
+    rows_before: int | None = None   # rows in the input table
+    rows_after: int | None = None    # rows in the output table
+    rows_changed: int | None = None  # rows removed or modified by this step
+    output_table: str | None = None  # set once the step has been applied
+    error: str = ""                  # why code rejected the SQL, if it did
+
+    @property
+    def accepted(self) -> bool:
+        return self.status in ("approved", "edited")
