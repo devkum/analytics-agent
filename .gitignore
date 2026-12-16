@@ -1,0 +1,21 @@
+# Virtual environment (each person creates their own; never commit it)
+.venv/
+venv/
+
+# Python's compiled cache files
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets: the real API key lives here and must never reach GitHub
+.env
+
+# Generated files: anyone can rebuild them by running the scripts
+data/raw/
+*.duckdb
+*.duckdb.wal
+runs/
+
+# Editor and OS clutter
+.vscode/
+.DS_Store
