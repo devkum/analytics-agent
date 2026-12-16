@@ -61,3 +61,44 @@ and why. These double as interview answers.
   code and shown with its breakdown, never estimated by the AI.
 - **Limitation:** because it is per cell, a few hundred bad rows in a 50,000-row
   table still scores above 99. Read it alongside the issue list, not instead of it.
+
+## D9. One wrapper for every Claude call, with structured output
+- **Chose:** `core/llm.py` is the only file that talks to Claude. It asks for a reply
+  in a Pydantic shape (the API's structured output), retries once with the error if
+  the reply doesn't fit, and logs tokens, cost and time for every call.
+- **Considered:** calling the API directly inside each agent; asking for JSON in the
+  prompt and parsing it ourselves.
+- **Why:** retries, logging and error messages are written once. Structured output
+  means the reply's shape is enforced by the API, and Pydantic checks it again.
+
+## D10. Code checks the AI's semantic layer before you see it
+- **Chose:** every column, join, metric and date rule Claude proposes is tested
+  against the real database. Metric SQL must pass the SQL guard and return one
+  number. Join match rates are measured by code. If there are errors, Claude gets
+  one retry with the exact error messages; then you review.
+- **Why:** you review a proposal that is already known to run, and the time you
+  spend goes on business meaning, not typos.
+
+## D11. Cleaning steps read from {input} and keep the table's shape
+- **Chose:** each step is one SELECT from the placeholder `{input}`, returning the
+  same columns. Steps for a table chain: `orders -> clean_orders_s1 -> clean_orders_s2
+  -> clean_orders`. Revert = mark the step reverted and rebuild everything from raw.
+- **Considered:** UPDATE/DELETE statements on a copy; patching only the affected tables.
+- **Why:** a SELECT can be checked by the same guard as any query, previewed without
+  writing, and replayed in any order. Rebuilding from scratch can't leave a
+  half-undone state, and takes about a second at this size.
+
+## D12. Tools take names, not SQL
+- **Chose:** tools such as `breakdown_by(metric, dimension, period_a, period_b)` take
+  names from the approved semantic layer and build the SQL themselves. Dimensions in
+  another table are joined through an approved relationship, reduced to one row per
+  key first so a join can never double count. Arithmetic (change, share of change,
+  count vs average effect) happens in Python. `run_sql` is the escape hatch.
+- **Why:** template SQL is written and tested once, so its numbers are consistent.
+  The AI can only pick from names that exist, which removes a whole class of
+  hallucinated columns.
+
+## D13. Each run gets its own database file
+- **Chose:** `runs/<run_id>/analytics.duckdb` next to that run's log.
+- **Why:** uploading a new dataset can't mix with tables from an earlier one, and a
+  run's data and log stay together for debugging.
