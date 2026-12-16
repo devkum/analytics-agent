@@ -1,0 +1,12 @@
+# The Python libraries this project needs. Install them with:
+#   pip install -r requirements.txt
+#
+# Day 1 libraries (no AI yet):
+duckdb>=1.1        # a small, fast analytics database that lives in one file
+pandas>=2.2        # tables (DataFrames) in Python, used to build and print data
+numpy>=1.26        # fast maths and random numbers, used by the data generator
+pydantic>=2.7      # checks that our data objects have the right fields and types
+sqlglot>=25.0      # reads SQL text and understands its structure (used by the SQL guard)
+pytest>=8.0        # runs our automated tests
+
+# Coming on Day 2: anthropic (Claude API), streamlit (the web app), python-dotenv
