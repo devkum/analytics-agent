@@ -9,4 +9,7 @@ pydantic>=2.7      # checks that our data objects have the right fields and type
 sqlglot>=25.0      # reads SQL text and understands its structure (used by the SQL guard)
 pytest>=8.0        # runs our automated tests
 
-# Coming on Day 2: anthropic (Claude API), streamlit (the web app), python-dotenv
+# Day 2 libraries (the AI and the app):
+anthropic>=2.0     # Anthropic's official library for calling the Claude API
+streamlit>=1.40    # turns a Python script into a web app (buttons, tables, uploads)
+python-dotenv>=1.0 # reads your secret API key from the .env file
