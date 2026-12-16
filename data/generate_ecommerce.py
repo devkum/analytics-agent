@@ -29,7 +29,7 @@ THE PLANTED DATA QUALITY PROBLEMS (so the quality checks have something to find)
     about 0.3% of orders with a negative amount
     about 0.3% of orders pointing at a product_id that does not exist
     about 0.5% of deliveries "delivered" before the order date
-    15 orders with absurdly large amounts (outliers), June to September
+    15 orders with the placeholder amount 999999 (outliers), June to September
 
 The random "seed" is fixed, so everyone who runs this gets identical files.
 """
@@ -234,11 +234,12 @@ def plant_quality_problems(rng, orders: pd.DataFrame, delivery: pd.DataFrame):
     rows = pick(0.003, n)
     orders.iloc[rows, orders.columns.get_loc("product_id")] = [f"P9{i:03d}" for i in range(len(rows))]
 
-    # 4. 15 absurdly large amounts (someone typed an extra zero), June to September
-    #    only, so they don't blur the October vs November comparison in the demo.
+    # 4. 15 orders where someone typed the placeholder 999999 because the real
+    #    amount was unknown. Placed in June to September only, so they don't
+    #    blur the October vs November comparison in the demo.
     summer = np.flatnonzero((orders["order_date"].dt.month <= 9).values)
     rows = rng.choice(summer, size=15, replace=False)
-    orders.iloc[rows, col] = orders.iloc[rows, col].abs() * 10
+    orders.iloc[rows, col] = 999999.0
 
     # 5. Deliveries recorded before the order was even placed (about 0.5%).
     rows = pick(0.005, len(delivery))
