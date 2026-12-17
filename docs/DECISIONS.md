@@ -137,7 +137,7 @@ and why. These double as interview answers.
 ## D18. A per-run budget cap and a model switch
 - **Chose:** every Claude call checks the run's spend first (default cap $1.00,
   editable in the sidebar); the agent is told to wrap up at 80% and stopped at 100%.
-  The plan and the agent loop run on Sonnet 5.5 or Haiku 5.5, picked in the sidebar.
+  The plan and the agent loop run on Haiku 5.5 (the default) or Sonnet 5.5, picked in the sidebar.
   Sonnet requests ask for the API's automatic fallback model if Sonnet declines.
 - **Why:** a looping agent or a bug can never run up a large bill. Haiku is about
   20x cheaper for building and testing; Sonnet reasons better for the real demo.

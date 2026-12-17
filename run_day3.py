@@ -2,8 +2,8 @@
 run_day3.py: the whole pipeline from the command line, approving every checkpoint
 automatically, then asking the analytics agent one question.
 
-    python run_day3.py                      # Sonnet, the demo question
-    python run_day3.py --model haiku        # about 20x cheaper, good for testing
+    python run_day3.py                      # Haiku (cheap), the demo question
+    python run_day3.py --model sonnet       # better reasoning, about 20x the cost
     python run_day3.py --question "Which acquisition channel brings the highest-value customers?"
 
 Use the web app (streamlit run app.py) to review and edit at the checkpoints.
@@ -33,7 +33,7 @@ def heading(text: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the pipeline and ask the analytics agent one question.")
-    parser.add_argument("--model", choices=MODELS, default="sonnet")
+    parser.add_argument("--model", choices=MODELS, default="haiku")
     parser.add_argument("--question", default=QUESTION)
     parser.add_argument("--budget", type=float, default=config.RUN_BUDGET_USD, help="US dollars for the whole run")
     args = parser.parse_args()
