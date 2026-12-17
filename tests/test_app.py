@@ -100,9 +100,17 @@ def test_click_through_every_stage(app):
     assert "Checkpoint 2" in at.title[0].value
     assert all(t.value for t in switches())
     switches()[3].set_value(False)
+    # Day 5: an action of your own for an issue: keep the rows and flag them
+    actions = [b for b in at.selectbox if b.label == "Action"]
+    assert len(actions) == len(at.session_state["state"].dq_report.issues)
+    actions[0].set_value("flag")
     at.run()
+    assert any("Impact preview: flags" in c.value for c in at.caption)
     click(at, "Apply the approved steps")
-    assert at.session_state["state"].steps[3].status == "rejected"
+    state = at.session_state["state"]
+    assert state.steps[3].status == "rejected"
+    assert state.steps[-1].step_id == "u1" and state.steps[-1].output_table   # your action ran, last
+    assert state.issue_actions[1]["action"] == "flag"
 
     click(at, "Build the dashboard")  # Day 5: code-only export, no Claude call
     assert at.session_state["state"].dashboard_path.exists()

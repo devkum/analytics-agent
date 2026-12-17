@@ -67,6 +67,7 @@ class RunState:
     dq_report: DQReport | None = None
     steps: list[CleaningStep] = field(default_factory=list)
     not_fixed: list[SkippedIssue] = field(default_factory=list)
+    issue_actions: dict[int, dict] = field(default_factory=dict)  # Day 5: your action per issue number
     clean_summary: dict = field(default_factory=dict)
     after_report: DQReport | None = None
     question: str = ""
@@ -146,10 +147,19 @@ def propose_quality(state: RunState, llm) -> None:
     state.not_fixed = proposal.not_fixed
 
 
-def apply_cleaning(state: RunState, auto: bool = False) -> None:
-    """Checkpoint 2 decided: build clean tables from the accepted steps and re-score quality."""
+def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[CleaningStep] | None = None,
+                   issue_actions: dict[int, dict] | None = None) -> None:
+    """
+    Checkpoint 2 decided: build clean tables from the accepted steps and re-score quality.
+    Day 5: user_steps are your own actions per issue (u1, u2, ...). They run after
+    Claude's steps, so a "keep and flag" column is always added last.
+    """
+    if user_steps is not None:
+        state.steps = [s for s in state.steps if not s.step_id.startswith("u")] + user_steps
+    if issue_actions is not None:
+        state.issue_actions = issue_actions
     state.logger.log(
-        "checkpoint_approved", checkpoint="cleaning", auto_approved=auto,
+        "checkpoint_approved", checkpoint="cleaning", auto_approved=auto, issue_actions=state.issue_actions,
         decisions=[{"step": s.step_id, "status": s.status, "sql": s.sql, "original_sql": s.original_sql}
                    for s in state.steps],
     )
