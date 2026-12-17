@@ -21,6 +21,14 @@ Day 3 stages:
      -- checkpoint 3: you edit the plan, then approve_plan()
   6. run_analysis       the agent loop: Claude picks tools, code runs them,
                         findings come back with every number checked
+
+Day 4 stages:
+  7. propose_charts     Claude picks a chart per finding, code checks and draws it;
+                        code also works out the KPI cards
+  8. draft_report       Claude writes the title, summary and recommendations with
+                        {n1} placeholders; code fills and checks the numbers
+     -- checkpoint 4: you drop findings, pick charts, edit the words, then
+        approve_report() builds the HTML report
 """
 
 import shutil
@@ -28,16 +36,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import config
-from agents import analytics_agent
+from agents import analytics_agent, report_agent, viz_agent
+from agents.report_agent import ReportNumber
 from agents.quality_agent import explain_issues
 from agents.semantic_agent import propose_context
 from agents.transform_agent import propose_cleaning
 from core import cleaning, database, dq_checks, ingestion
 from core.logger import RunLogger
 from core.semantic_checks import check_context
+from dashboard.kpis import KPI, kpi_cards
 from schemas.analysis import AnalysisPlan
 from schemas.context import ContextCheck, DatasetContext, TableProfile
 from schemas.quality import CleaningStep, DQReport, SkippedIssue
+from reports.builder import build_report
+from schemas.report import ChartSpec, ReportDraft
 
 
 @dataclass
@@ -59,6 +71,13 @@ class RunState:
     plan: AnalysisPlan | None = None
     plan_approved: bool = False
     analysis: analytics_agent.AgentRun | None = None
+    charts: dict[int, ChartSpec] = field(default_factory=dict)   # finding number -> its chart
+    kpis: list[KPI] = field(default_factory=list)
+    report_keep: list[int] = field(default_factory=list)          # finding numbers going into the report
+    report_numbers: list[ReportNumber] = field(default_factory=list)
+    report_draft: ReportDraft | None = None
+    report_problems: list[str] = field(default_factory=list)
+    report_path: Path | None = None
 
     @property
     def run_id(self) -> str:
@@ -156,6 +175,8 @@ def propose_plan(state: RunState, llm, question: str, model: str, feedback: str 
     state.plan = analytics_agent.propose_plan(question, state.context, llm, model, state.db_path, feedback, state.logger)
     state.plan_approved = False
     state.analysis = None
+    state.charts = {}
+    state.report_draft, state.report_path = None, None
 
 
 def approve_plan(state: RunState, proposed: AnalysisPlan, approved: AnalysisPlan, auto: bool = False) -> None:
@@ -178,3 +199,55 @@ def run_analysis(state: RunState, llm, model: str, on_event=None) -> analytics_a
         state.question, state.plan, state.context, llm, model, state.db_path, state.logger, on_event,
     )
     return state.analysis
+
+
+# ---------------------------------------------------------------------------
+# Day 4: charts and the report
+# ---------------------------------------------------------------------------
+
+def propose_charts(state: RunState, llm) -> None:
+    """Stage 7: a checked chart per finding (one Haiku call) and the KPI cards (code only)."""
+    state.kpis = kpi_cards(state.context, state.db_path, state.logger)
+    run = state.analysis
+    state.charts = {}
+    if run is not None and run.result is not None:
+        state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger)
+
+
+def draft_report(state: RunState, llm, keep: list[int] | None = None, feedback: str = "") -> None:
+    """Stage 8: Claude drafts the report's words for the kept findings (all of them by default)."""
+    run = state.analysis
+    if run is None or run.result is None:
+        raise ValueError("There are no findings to report on.")
+    state.report_keep = keep if keep is not None else list(range(1, len(run.result.findings) + 1))
+    state.report_numbers = report_agent.number_catalogue(run.result, run.provenance, state.report_keep, state.kpis)
+    state.report_draft, state.report_problems = report_agent.draft_report(
+        run.question, run.result, state.report_keep, state.report_numbers, llm, feedback, state.logger)
+    state.report_path = None
+
+
+def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft, keep: list[int],
+                   charts: dict[int, ChartSpec | None], auto: bool = False, cost_usd: float | None = None) -> Path:
+    """
+    Checkpoint 4: record what was proposed vs approved, then build the HTML report.
+    Your edited words are checked the same way as Claude's (check_draft); anything
+    still wrong is logged and shown, but you decide. The numbers list stays the one
+    the draft was written with, so every placeholder still points at the same number.
+    """
+    if not keep:
+        raise ValueError("Keep at least one finding in the report.")
+    run = state.analysis
+    problems = report_agent.check_draft(approved, state.report_numbers)
+    chosen = {n: c for n, c in charts.items() if c is not None and n in keep}
+    state.logger.log(
+        "checkpoint_approved", checkpoint="report", auto_approved=auto,
+        edited=proposed.model_dump() != approved.model_dump(),
+        proposed=proposed.model_dump(), approved=approved.model_dump(),
+        kept_findings=keep, dropped_findings=[n for n in range(1, len(run.result.findings) + 1) if n not in keep],
+        charts={n: c.model_dump() for n, c in chosen.items()}, open_problems=problems,
+    )
+    state.report_draft, state.report_problems = approved, problems
+    state.report_path = build_report(state, approved, state.report_numbers, keep, chosen,
+                                     approved_by="auto-approval" if auto else "the reviewer", cost_usd=cost_usd)
+    state.logger.log("report_built", path=str(state.report_path), findings=len(keep))
+    return state.report_path

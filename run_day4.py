@@ -1,0 +1,112 @@
+"""
+run_day4.py: the whole pipeline end to end, approving every checkpoint
+automatically, and writing the HTML report.
+
+    python run_day4.py                      # Haiku (cheap), the demo question
+    python run_day4.py --model sonnet       # better reasoning, about 20x the cost
+    python run_day4.py --question "Which acquisition channel brings the highest-value customers?"
+
+It does everything run_day3.py does, then:
+  7. works out the KPI cards and asks Claude to pick a chart per finding
+  8. asks Claude to draft the report's words (with {n1} placeholders)
+  -- checkpoint 4, auto-approved: every finding kept, Claude's charts used
+  9. builds runs/<run_id>/report.html: open it in a browser, Ctrl+P saves a PDF
+
+Use the web app (streamlit run app.py) to review and edit at the checkpoints.
+Needs an API key in .env. Two more Haiku calls than Day 3: well under a cent.
+"""
+
+import argparse
+import json
+
+import config
+import orchestrator
+from agents.report_agent import fill
+from core.formatting import format_value
+from core.llm import LLM, LLMError
+
+QUESTION = ("Why did revenue decline in November compared with October, "
+            "and which cities and product categories drove it?")
+MODELS = {"sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+
+
+def heading(text: str) -> None:
+    print("\n" + "=" * 78 + f"\n{text}\n" + "=" * 78)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the whole pipeline and write the HTML report.")
+    parser.add_argument("--model", choices=MODELS, default="haiku")
+    parser.add_argument("--question", default=QUESTION)
+    parser.add_argument("--budget", type=float, default=config.RUN_BUDGET_USD, help="US dollars for the whole run")
+    args = parser.parse_args()
+    model = MODELS[args.model]
+
+    heading("1-5. LOAD, SEMANTIC LAYER, QUALITY, CLEANING, PLAN (all auto-approved)")
+    state = orchestrator.start_run(config.RAW_DATA_DIR)
+    try:
+        llm = LLM(logger=state.logger, budget_usd=args.budget)
+        orchestrator.propose_semantics(state, llm)
+        if not state.context_check.ok:
+            print("The semantic layer has errors; fix them in the app.", *state.context_check.errors, sep="\n  ")
+            return
+        orchestrator.approve_semantics(state, state.context, state.context, auto=True)
+        orchestrator.propose_quality(state, llm)
+        for s in state.steps:
+            s.status = "rejected" if s.error else "approved"
+        orchestrator.apply_cleaning(state, auto=True)
+        orchestrator.propose_plan(state, llm, args.question, model)
+        orchestrator.approve_plan(state, state.plan, state.plan, auto=True)
+        print(f"Run {state.run_id}. Plan: " + " | ".join(s.step for s in state.plan.steps))
+    except LLMError as e:
+        print(f"\nStopped: {e}")
+        return
+
+    heading("6. THE AGENT AT WORK")
+
+    def show(kind, info):
+        if kind == "tool":
+            mark = "FAILED " + info["error"] if info["error"] else "ok"
+            print(f"  {info['call_id']}: {info['name']}({json.dumps(info['args'])})  {mark}")
+
+    run = orchestrator.run_analysis(state, llm, model, on_event=show)
+    print(f"\nEnded: {run.stopped}. {run.message}")
+    if run.result is None:
+        print("No findings, so no report.")
+        return
+
+    heading("7. KPI CARDS AND CHARTS")
+    try:
+        orchestrator.propose_charts(state, llm)
+        for k in state.kpis:
+            print(f"  {k.metric:<22} {format_value(k.value_b, k.unit):>10} in {k.period_b}  "
+                  f"(was {format_value(k.value_a, k.unit)}, {format_value(k.pct_change, 'percent')})")
+        for n, f in enumerate(run.result.findings, start=1):
+            spec = state.charts.get(n)
+            chart = f"{spec.chart_type} of {spec.source}: '{spec.title}'" if spec else "no chart"
+            print(f"  Finding {n}: {chart}")
+
+        heading("8. REPORT DRAFT  -- checkpoint 4, auto-approved")
+        orchestrator.draft_report(state, llm)
+    except LLMError as e:
+        print(f"\nStopped: {e}")
+        return
+    draft = state.report_draft
+    print(fill(draft.title, state.report_numbers).upper())
+    print(fill(draft.executive_summary, state.report_numbers))
+    print(*[f"  - {fill(r, state.report_numbers)}" for r in draft.recommendations], sep="\n")
+    for p in state.report_problems:
+        print(f"  CHECK: {p}")
+    keep = list(range(1, len(run.result.findings) + 1))
+    path = orchestrator.approve_report(state, draft, draft, keep, state.charts, auto=True, cost_usd=llm.total_cost_usd)
+
+    heading("COST")
+    for stage, cost in llm.cost_by_stage.items():
+        print(f"  {stage:<22} ${cost:.4f}")
+    print(f"  {'total':<22} ${llm.total_cost_usd:.4f} of a ${llm.budget_usd:.2f} budget ({llm.calls} calls)")
+    print(f"\nReport:  {path.relative_to(config.PROJECT_ROOT)}   (open it in your browser)")
+    print(f"Run log: {state.logger.path.relative_to(config.PROJECT_ROOT)}")
+
+
+if __name__ == "__main__":
+    main()
