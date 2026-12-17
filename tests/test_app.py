@@ -225,3 +225,39 @@ def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
     assert any("adds up to the total" in m.value for m in at.markdown)
     assert at.session_state["state"].context.model_dump() == before
     assert at.session_state["test_llm"].stages[-1] == "ask_claude"
+
+
+def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
+    """Day 5: view any finished step for free; a real change upstream warns, then redoes what depends on it."""
+    at = app
+    for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
+                  "Approve all steps", "Apply the approved steps", "Continue: ask a question",
+                  "Propose an analysis plan"]:
+        click(at, label)
+    next(t for t in at.text_area if t.label == "Add your own instruction").input("Compare delivery partners.")
+    click(at, "Add to plan")
+    click(at, "Approve plan and run the analysis")
+    assert at.title[0].value == "8. Findings"
+    calls = at.session_state["test_llm"].calls
+
+    # Viewing checkpoint 1 and approving it unchanged costs nothing and clears nothing.
+    click(at, "3. Semantic layer (checkpoint 1)")
+    assert "Checkpoint 1" in at.title[0].value
+    click(at, "Approve and continue")
+    assert "Checkpoint 2" in at.title[0].value and not at.warning
+    assert at.session_state["test_llm"].calls == calls                   # no Claude call
+    assert at.session_state["state"].analysis is not None                 # findings still there
+    assert all(t.value for t in at.toggle if t.label == "Approve this step")   # your switches, pre-filled
+
+    # A real change to the cleaning warns, names what it clears, and only then redoes it.
+    next(t for t in at.toggle if t.label == "Approve this step").set_value(False)
+    at.run()
+    click(at, "Apply the approved steps")
+    assert any("clears the findings" in w.value for w in at.warning)
+    assert at.session_state["state"].analysis is not None                 # nothing cleared before you say yes
+    click(at, "Yes, redo the later steps")
+    state = at.session_state["state"]
+    assert state.analysis is None and state.steps[0].status == "rejected"
+    assert "Checkpoint 3" in at.title[0].value                            # the plan is kept, ready to run again
+    assert any("Compare delivery partners." in m.value for m in at.markdown)   # your instruction, pre-filled
+    assert '"step_reopened"' in state.logger.path.read_text()

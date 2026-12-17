@@ -290,3 +290,49 @@ def export_dashboard(state: RunState) -> Path:
         raise ValueError("Approve the semantic layer first: the dashboard is built from its metrics.")
     state.dashboard_path = build_dashboard(state)
     return state.dashboard_path
+
+
+# ---------------------------------------------------------------------------
+# Day 5: going back to an earlier step
+#
+# The same rule as a data pipeline: a change upstream makes everything
+# downstream stale. So when you change a step that later steps were built on,
+# those later steps are cleared (after the app has warned you and you said yes),
+# and the app never shows findings built on definitions that no longer exist.
+#
+#   semantic layer -> everything after it
+#   cleaning       -> findings and report (the plan is kept: it is about the question, not the rows)
+#   plan           -> findings and report
+#   findings       -> report
+# ---------------------------------------------------------------------------
+
+def later_steps(state: RunState, stage: str) -> list[str]:
+    """The later steps that already exist and that a change at `stage` would make stale."""
+    built = {"cleaning": state.dq_report is not None, "the plan": state.plan is not None,
+             "the findings": state.analysis is not None, "the report": state.report_draft is not None}
+    affects = {"profile": ["the semantic layer", "cleaning", "the plan", "the findings", "the report"],
+               "semantic": ["cleaning", "the plan", "the findings", "the report"],
+               "cleaning": ["the findings", "the report"],
+               "plan": ["the findings", "the report"],
+               "findings": ["the report"]}[stage]
+    built["the semantic layer"] = state.context is not None
+    return [name for name in affects if built.get(name)]
+
+
+def invalidate(state: RunState, stage: str) -> list[str]:
+    """Clear what a confirmed change at `stage` makes stale, log it, and return what was cleared."""
+    cleared = later_steps(state, stage)
+    if stage == "profile":
+        state.context, state.context_check, state.context_approved = None, None, False
+    if stage in ("profile", "semantic"):
+        state.dq_report, state.steps, state.not_fixed, state.issue_actions = None, [], [], {}
+        state.clean_summary, state.after_report, state.dashboard_path = {}, None, None
+        state.plan, state.plan_approved = None, False
+    if stage == "cleaning":
+        state.plan_approved = False        # the plan itself is kept and pre-filled; you run it again
+    if stage in ("profile", "semantic", "cleaning", "plan"):
+        state.analysis, state.charts, state.kpis = None, {}, []
+    state.report_draft, state.report_path, state.slides_path = None, None, None
+    state.report_numbers, state.report_problems, state.report_keep = [], [], state.report_keep
+    state.logger.log("step_reopened", stage=stage, cleared=cleared)
+    return cleared
