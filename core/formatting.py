@@ -5,7 +5,7 @@ The KPI cards, the charts and the report all show numbers the same way, so
 they are formatted in one place:
 
     format_value(97412345.5, "currency")  -> "97.4M"
-    format_value(-6.27, "percent")        -> "-6.27%"
+    format_value(-6.27, "percent")        -> "-6.3%"   (one decimal, Day 5)
     format_value(1234, "count")           -> "1,234"
 
 Formatting only rounds for display. The exact number is kept in the tool
@@ -33,8 +33,16 @@ def format_value(value, unit: str = "") -> str:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return str(value)
     if unit in ("percent", "%", "pct"):
-        return f"{value:,.2f}".rstrip("0").rstrip(".") + "%"
+        return f"{value:,.1f}%"
     return compact(float(value))
+
+
+def format_change(value, unit: str = "") -> str:
+    """A change with its sign, e.g. +1.2M, -568 or -6.7%. Zero shows as 0."""
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return format_value(value, unit)
+    text = format_value(value, unit)
+    return text if value <= 0 else "+" + text
 
 
 def unit_from_label(label: str) -> str:

@@ -18,11 +18,11 @@ from tests.fakes import FakeLLM, text, tool
 from tests.test_pipeline import CLEANING, ECOMMERCE_CONTEXT
 
 NUMBERS = [ReportNumber("n1", 97412345.0, "revenue, 2026-10", "97.4M", "KPI card"),
-           ReportNumber("n2", -6.27, "revenue change %", "-6.27%", "finding 1, t1")]
+           ReportNumber("n2", -6.27, "revenue change %", "-6.3%", "finding 1, t1")]
 
 
 def test_fill_and_check():
-    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell -6.27% from 97.4M."
+    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell -6.3% from 97.4M."
     assert check_text("Revenue fell {n2} in November 2026.", NUMBERS) == []  # years are not measurements
     assert check_text("Partner DP03 slowed down.", NUMBERS) == []             # ids with digits are fine
     problems = check_text("Revenue fell 6.3% and {n7} orders.", NUMBERS)
