@@ -141,3 +141,44 @@ and why. These double as interview answers.
   Sonnet requests ask for the API's automatic fallback model if Sonnet declines.
 - **Why:** a looping agent or a bug can never run up a large bill. Haiku is about
   20x cheaper for building and testing; Sonnet reasons better for the real demo.
+
+## D19. Claude picks charts; code checks and draws them
+- **Chose:** Claude returns a `ChartSpec` per finding (chart type, which tool result,
+  which columns). `dashboard/charts.py` checks it against the real result (does the
+  result exist, does the finding cite it, are the columns real and numeric) and draws
+  it with Plotly from that result's rows. A failed pick falls back to code's default
+  chart for that kind of result.
+- **Considered:** letting Claude write Plotly code; code-only charts.
+- **Why:** generated code would have to be executed and could plot numbers that never
+  came from a query. Code-only charts work, but don't know the point of the finding;
+  Claude's pick and headline-style title do.
+
+## D20. The report's words use placeholders, not numbers
+- **Chose:** code builds a numbers list (traced finding numbers and KPI values, each
+  with a key like n3). Claude writes "Revenue changed by {n3}"; code fills in the value
+  and flags any unknown placeholder or any digit typed by hand. One retry, then
+  remaining problems are shown at checkpoint 4.
+- **Considered:** letting Claude write numbers and checking them afterwards.
+- **Why:** the summary is new text, so it is where invented or mis-rounded numbers
+  would slip in. A mail merge makes that impossible by construction, and the check
+  catches the rare case where Claude (or the reviewer) types a digit anyway.
+
+## D21. A self-contained HTML report, PDF via the browser
+- **Chose:** a Jinja2 template filled by code, with the Plotly library inside the file
+  (about 5 MB), so it opens offline and can be emailed. Ctrl+P / Cmd+P saves a PDF.
+- **Considered:** ReportLab or WeasyPrint PDFs; loading Plotly from the internet (CDN).
+- **Why:** PDF libraries are fiddly and lose the interactive charts. A CDN link makes
+  the file small, but the charts vanish without internet access.
+
+## D22. Checkpoint 4: you sign off what goes to management
+- **Chose:** before the report is built you can drop findings, choose each chart, edit
+  the words (re-checked the same way as Claude's) or ask for a new draft with feedback.
+  The decision, what was dropped and any open problems are logged.
+- **Why:** the reviewer stays accountable for the conclusions, the same reason cleaning
+  needs approval. Edits are flagged rather than blocked, because the human decides.
+
+## D23. KPI cards compare the latest complete months
+- **Chose:** up to four metrics from the semantic layer (totals first), last complete
+  month vs the month before, computed by the same `compare_periods` tool.
+- **Why:** a half month compared with a full month always looks like a collapse. Using
+  the existing tool means KPI numbers are logged and carry their SQL like any other.

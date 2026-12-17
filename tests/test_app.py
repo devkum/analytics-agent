@@ -150,6 +150,8 @@ def test_question_plan_and_findings(app):
     assert [m.label for m in at.metric][3:6] == ["revenue", "order_count", "avg_order_value"]
     assert at.session_state["state"].charts[1].title == "Revenue fell in November"
     assert any("Drawn by code from tool call t1" in c.value for c in at.caption)
+    timeline = next(d for d in at.dataframe if "event" in d.value.columns).value
+    assert {"tool_call", "checkpoint_approved", "charts_chosen"} <= set(timeline["event"])
 
 
 def test_report_checkpoint(app):
