@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+  /* Light page, one accent colour. Print-friendly: Ctrl+P / Cmd+P saves it as a PDF. */
+  :root {
+    --text: #191919; --muted: #666666; --line: #e6e6e6; --panel: #f7f7f5;
+    --blue: #257de0; --red: #c93a3b; --green: #0a7d1f; --amber: #9a6700;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--text);
+         font: 15px/1.55 Inter, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 28px 80px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 40px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 0 0 6px; }
+  .meta, .note, .small { color: var(--muted); font-size: 13px; }
+  .question { background: var(--panel); border-left: 3px solid var(--blue); padding: 10px 14px; margin: 18px 0; }
+  .summary { font-size: 16.5px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 8px 0; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .kpi .name { color: var(--muted); font-size: 13px; }
+  .kpi .value { font-size: 24px; font-weight: 600; }
+  .kpi .change.down { color: var(--red); } .kpi .change.up { color: var(--green); }
+  .finding { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 14px 0; break-inside: avoid; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 9px;
+           border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
+  .badge.established { color: var(--green); } .badge.likely { color: var(--amber); }
+  .badge.not_established { color: var(--muted); }
+  table.data { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
+  table.data th, table.data td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.data th { color: var(--muted); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .untraced { color: var(--red); font-weight: 600; }
+  .chart-title { font-weight: 600; margin: 12px 0 0; }
+  ul { padding-left: 20px; } li { margin: 4px 0; }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  pre { background: var(--panel); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+  @media print {
+    main { padding: 0; max-width: none; }
+    details { border: none; padding: 0; } details > * { display: block; }
+    h2 { break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="meta">Analytics report · {{ generated }} · run {{ run_id }}</p>
+  <h1>{{ title }}</h1>
+  <div class="question"><strong>Question:</strong> {{ question }}</div>
+
+  <h2 style="border-top:none;padding-top:0;margin-top:20px">Executive summary</h2>
+  <p class="summary">{{ summary }}</p>
+
+  {% if kpis %}
+  <h2>Key metrics, {{ kpis[0].period_b }} vs {{ kpis[0].period_a }}</h2>
+  <div class="kpis">
+    {% for k in kpis %}
+    <div class="kpi">
+      <div class="name">{{ k.metric }}</div>
+      <div class="value">{{ k.value }}</div>
+      <div class="small">was {{ k.previous }}{% if k.change %} · <span class="change {{ 'down' if k.down else 'up' }}">{{ k.change }}</span>{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <h2>Findings</h2>
+  {% for f in findings %}
+  <section class="finding">
+    <h3>{{ loop.index }}. {{ f.headline }} <span class="badge {{ f.confidence_key }}">{{ f.confidence }}</span></h3>
+    <p>{{ f.detail }}</p>
+    {% if f.chart %}{{ f.chart | safe }}<p class="note">Chart drawn by code from result {{ f.chart_source }}.</p>{% endif %}
+    {% if f.numbers %}
+    <table class="data">
+      <tr><th>Number</th><th>What it is</th><th>Source</th></tr>
+      {% for n in f.numbers %}
+      <tr><td class="num">{{ n.display }}</td><td>{{ n.label }}</td>
+          <td>{{ n.evidence }}{% if not n.traced %} <span class="untraced">not traced</span>{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% if dropped %}<p class="note">{{ dropped }} finding(s) were left out by the reviewer.</p>{% endif %}
+
+  {% if recommendations %}
+  <h2>Recommendations</h2>
+  <ul>{% for r in recommendations %}<li>{{ r }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if caveats or not_established %}
+  <h2>Caveats and what the data can't tell us</h2>
+  <ul>
+    {% for c in caveats %}<li>{{ c }}</li>{% endfor %}
+    {% for c in not_established %}<li><strong>Not established:</strong> {{ c }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if next_questions %}
+  <h3 style="margin-top:16px">Worth investigating next</h3>
+  <ul>{% for q in next_questions %}<li>{{ q }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <h2>Data quality</h2>
+  <p>Code found {{ dq.issues }} data quality issue(s). Quality score
+     <strong>{{ dq.before }}</strong> before cleaning, <strong>{{ dq.after }}</strong> after.
+     The raw data was never changed: each approved step built a new, cleaned table.</p>
+  {% if dq.applied %}
+  <table class="data">
+    <tr><th>Cleaning step</th><th>Table</th><th>Decision</th><th class="num">Rows before</th><th class="num">Rows after</th><th class="num">Rows changed</th></tr>
+    {% for s in dq.applied %}
+    <tr><td>{{ s.title }}</td><td>{{ s.table }}</td><td>{{ s.status }} by reviewer</td>
+        <td class="num">{{ "{:,}".format(s.rows_before) if s.rows_before is not none }}</td>
+        <td class="num">{{ "{:,}".format(s.rows_after) if s.rows_after is not none }}</td>
+        <td class="num">{{ "{:,}".format(s.rows_changed) if s.rows_changed is not none }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% if dq.not_applied %}<p class="small">Not applied: {% for s in dq.not_applied %}{{ s.title }} ({{ s.status }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+  {% if dq.left_alone %}<p class="small">Left alone on purpose: {{ dq.left_alone | join("; ") }}</p>{% endif %}
+
+  <h2>How this was produced</h2>
+  <p>An AI agent ({{ model }}) followed the analysis plan below, approved by the reviewer, and made
+     {{ tool_calls }} tool call(s). Every tool builds its SQL from the approved metric definitions and runs it
+     read-only. Every number in the findings was checked by code against the result it cites; the
+     summary's numbers were filled in by code from those traced numbers. Report approved by {{ approved_by }}.
+     {% if cost is not none %}AI cost of this run: ${{ "%.4f"|format(cost) }}.{% endif %}</p>
+  <ol>{% for s in plan %}<li>{{ s }}</li>{% endfor %}</ol>
+  {% if analyst_notes %}<p class="small"><strong>Reviewer's own instructions to the agent:</strong><br>{{ analyst_notes | replace("\n", " ") }}</p>{% endif %}
+
+  <h2>Appendix: the SQL behind every result</h2>
+  {% for c in appendix %}
+  <details{% if c.cited %} open{% endif %}>
+    <summary>{{ c.id }} · {{ c.tool }}{% if c.cited %} · cited in the findings{% endif %}{% if c.error %} · failed{% endif %}</summary>
+    <p class="small">Arguments: {{ c.args | tojson }}</p>
+    {% if c.error %}<p class="small untraced">{{ c.error }}</p>{% endif %}
+    {% for q in c.sql %}<pre>{{ q }}</pre>{% endfor %}
+  </details>
+  {% endfor %}
+</main>
+</body>
+</html>

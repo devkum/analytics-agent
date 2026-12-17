@@ -4,11 +4,25 @@ Upload raw CSVs from any business, ask a question in plain English, and get back
 a validated dataset, the SQL behind every number, a data quality report, and a
 management report. The AI explains and chooses; code calculates and checks.
 
-> Status: **Day 3 of the build**. You ask a question in plain English, review the
-> agent's plan (checkpoint 3), and the analytics agent picks tools, runs them on the
-> clean tables and hands in findings in which every number is traced to a tool
-> result. Cost controls: prompt caching, trimmed tool results, a cost meter, a
-> Sonnet / Haiku switch and a per-run budget cap. Dashboard and report come on Day 4.
+> Status: **Day 4 of the build: the pipeline runs end to end.** Upload CSVs, review
+> the semantic layer and the cleaning, ask a question, approve the plan, and the
+> analytics agent hands in findings in which every number is traced to a tool result.
+> Claude then picks a chart per finding (code checks and draws it), drafts the report
+> with number placeholders that code fills in, and you sign it off at checkpoint 4
+> before downloading a self-contained HTML report.
+
+<!-- Screenshots: add docs/screenshots/*.png after your first live run (see the Day 4 guide). -->
+
+## How much the AI decides
+
+| Level | Who decides | In this project |
+|---|---|---|
+| L1, autonomous | the agent, no approval | reading data: profiling, aggregations, guarded SELECT queries, choosing the next tool |
+| L2, approval required | the agent proposes, you approve | anything that changes data (cleaning), metric definitions, the analysis plan, the report |
+| L3, human-led | you | ambiguous business definitions and the final conclusions that go to management |
+
+In code this is one rule: actions that only read data run on their own; anything that
+changes data, or goes to management, waits at a checkpoint.
 
 ## Quick start
 
@@ -35,6 +49,8 @@ streamlit run app.py
 python run_day2.py
 # Day 3: the whole pipeline plus one question to the analytics agent
 python run_day3.py                  # cheap test run on Haiku; add --model sonnet for Sonnet
+# Day 4: everything, end to end, and the HTML report in runs/<run_id>/report.html
+python run_day4.py
 ```
 
 ## What is in the project so far
@@ -57,14 +73,21 @@ python run_day3.py                  # cheap test run on Haiku; add --model sonne
 | `prompts/` | The instructions each agent sends to Claude, as plain Markdown |
 | `tools/` | Analysis tools (compare, breakdown, decompose, trend, ...) that build SQL from the semantic layer |
 | `orchestrator.py` | Runs the stages in order and records each checkpoint decision |
-| `app.py` | The Streamlit web app with checkpoints 1 and 2 |
+| `app.py` | The Streamlit web app, one screen per stage, checkpoints 1 to 4 |
 | `run_day2.py` | Day 2 from the terminal, auto-approving each checkpoint |
 | `check_setup.py` | One tiny Claude call to confirm your API key works |
 | `agents/analytics_agent.py` | Day 3: the analysis plan and the agent loop (tools, limits, findings) |
 | `core/provenance.py` | Checks every number in the findings against the tool result it cites |
 | `schemas/analysis.py` | The plan, findings and confidence levels as Pydantic models |
 | `run_day3.py` | Day 3 from the terminal: pipeline, plan, agent, findings and cost |
+| `agents/viz_agent.py` | Day 4: Claude picks a chart per finding; code checks every pick |
+| `dashboard/` | Charts drawn by code from tool results, and the KPI cards |
+| `agents/report_agent.py` | Day 4: Claude writes the report's words with {n1} placeholders; code fills and checks them |
+| `reports/` | The HTML report builder and its Jinja2 template |
+| `core/formatting.py` | One way to write numbers everywhere (97.4M, -6.27%) |
+| `run_day4.py` | The whole pipeline from the terminal, ending with report.html |
 | `tests/` | Automated checks that the code does what we claim |
+| `docs/ARCHITECTURE.md` | The pipeline diagram, where things live, and the safety layers |
 | `docs/DECISIONS.md` | Short records of each design decision and why |
 
 ## Ground rules of the design
@@ -75,3 +98,4 @@ python run_day3.py                  # cheap test run on Haiku; add --model sonne
 4. Every step passes a typed object (Pydantic) to the next, never loose text.
 5. Every action is logged.
 6. Every run has a budget cap, and the cost of each stage is shown.
+7. Charts are drawn by code from tool results, and the report's numbers are filled in by code.

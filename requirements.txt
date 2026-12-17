@@ -13,3 +13,7 @@ pytest>=8.0        # runs our automated tests
 anthropic>=2.0     # Anthropic's official library for calling the Claude API
 streamlit>=1.40    # turns a Python script into a web app (buttons, tables, uploads)
 python-dotenv>=1.0 # reads your secret API key from the .env file
+
+# Day 4 libraries (charts and the report):
+plotly>=6.0        # interactive charts (hover to see exact values) for the app and the report
+jinja2>=3.1        # fills an HTML template with the report's text, numbers and charts
