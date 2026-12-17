@@ -89,10 +89,13 @@ def profile_table(con: duckdb.DuckDBPyConnection, table: str) -> TableProfile:
 
 
 def profile_all(db_path: Path | None = None) -> list[TableProfile]:
-    """Profile every table in the database, using a read-only connection."""
+    """
+    Profile every raw table in the database, using a read-only connection.
+    Tables made by cleaning (clean_...) are skipped: they are outputs, not inputs.
+    """
     with get_reader(db_path) as con:
         tables = [row[0] for row in con.execute("SHOW TABLES").fetchall()]
-        return [profile_table(con, t) for t in tables]
+        return [profile_table(con, t) for t in tables if not t.startswith(config.CLEAN_TABLE_PREFIX)]
 
 
 # Small helpers to recognise column types by name.

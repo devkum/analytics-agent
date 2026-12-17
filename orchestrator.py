@@ -1,0 +1,129 @@
+"""
+orchestrator.py: runs the pipeline stages in order. Plain Python, no AI.
+
+The orchestrator is the "project manager": it doesn't do any analysis itself,
+it calls each stage in turn, keeps every stage's output in one RunState
+object, and stops at the human checkpoints. Both the web app (app.py) and the
+command-line script (run_day2.py) use these same functions, so they always
+behave the same way.
+
+Day 2 stages:
+  1. start_run          load CSVs into a fresh database for this run, profile them
+  2. propose_semantics  Claude proposes the semantic layer, code checks it
+     -- checkpoint 1: you review and edit, then approve_semantics()
+  3. propose_quality    code runs the quality checks, Claude explains them
+                        and proposes cleaning steps, code measures each step
+     -- checkpoint 2: you approve, edit or reject each step, then apply_cleaning()
+  4. apply_cleaning     builds the clean_* tables and the after-cleaning score
+"""
+
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import config
+from agents.quality_agent import explain_issues
+from agents.semantic_agent import propose_context
+from agents.transform_agent import propose_cleaning
+from core import cleaning, database, dq_checks, ingestion
+from core.logger import RunLogger
+from core.semantic_checks import check_context
+from schemas.context import ContextCheck, DatasetContext, TableProfile
+from schemas.quality import CleaningStep, DQReport, SkippedIssue
+
+
+@dataclass
+class RunState:
+    """Everything one run has produced so far. Like a workbook with one tab per stage."""
+
+    logger: RunLogger
+    db_path: Path
+    profiles: list[TableProfile] = field(default_factory=list)
+    context: DatasetContext | None = None
+    context_check: ContextCheck | None = None
+    context_approved: bool = False
+    dq_report: DQReport | None = None
+    steps: list[CleaningStep] = field(default_factory=list)
+    not_fixed: list[SkippedIssue] = field(default_factory=list)
+    clean_summary: dict = field(default_factory=dict)
+    after_report: DQReport | None = None
+
+    @property
+    def run_id(self) -> str:
+        return self.logger.run_id
+
+
+def start_run(csv_dir: Path) -> RunState:
+    """Stage 1: a new run folder with its own database, the CSVs loaded and profiled."""
+    logger = RunLogger()
+    db_path = logger.path.parent / "analytics.duckdb"  # each run gets its own database file
+    logger.log("run_started", step="day2", csv_dir=str(csv_dir))
+    ingestion.load_csvs(csv_dir, db_path=db_path, logger=logger)
+    state = RunState(logger=logger, db_path=db_path, profiles=ingestion.profile_all(db_path))
+    logger.log("profiled", tables=[p.table_name for p in state.profiles])
+    return state
+
+
+def save_uploads(files: list[tuple[str, bytes]]) -> Path:
+    """Write uploaded CSVs (name, content) into a fresh folder and return it."""
+    folder = config.RUNS_DIR / "_uploads"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for name, content in files:
+        (folder / Path(name).name).write_bytes(content)
+    return folder
+
+
+def propose_semantics(state: RunState, llm, feedback: str = "") -> None:
+    """Stage 2: Claude proposes the semantic layer; code checks it."""
+    state.context, state.context_check = propose_context(state.profiles, llm, state.db_path, feedback, state.logger)
+    state.context_approved = False
+
+
+def recheck_semantics(state: RunState, edited: DatasetContext) -> ContextCheck:
+    """Run the same code checks on your edited version."""
+    with database.get_reader(state.db_path) as con:
+        check = check_context(edited, con)
+    state.context, state.context_check = edited, check
+    return check
+
+
+def approve_semantics(state: RunState, proposed: DatasetContext, approved: DatasetContext, auto: bool = False) -> None:
+    """Checkpoint 1: record what Claude proposed vs what you approved."""
+    check = recheck_semantics(state, approved)
+    if not check.ok:
+        raise ValueError("Fix these errors before approving: " + " | ".join(check.errors))
+    state.context_approved = True
+    state.logger.log(
+        "checkpoint_approved", checkpoint="semantic_layer", auto_approved=auto,
+        edited=proposed.model_dump() != approved.model_dump(),
+        proposed=proposed.model_dump(), approved=approved.model_dump(),
+    )
+
+
+def propose_quality(state: RunState, llm) -> None:
+    """Stage 3: deterministic checks, then Claude explains and proposes fixes."""
+    with database.get_reader(state.db_path) as con:
+        state.dq_report = dq_checks.run_all_checks(con, state.profiles, state.context.date_rules, logger=state.logger)
+    explain_issues(state.dq_report, state.context, llm, state.logger)
+    state.steps, proposal = propose_cleaning(state.dq_report, state.context, state.profiles, llm,
+                                             state.db_path, state.logger)
+    state.not_fixed = proposal.not_fixed
+
+
+def apply_cleaning(state: RunState, auto: bool = False) -> None:
+    """Checkpoint 2 decided: build clean tables from the accepted steps and re-score quality."""
+    state.logger.log(
+        "checkpoint_approved", checkpoint="cleaning", auto_approved=auto,
+        decisions=[{"step": s.step_id, "status": s.status, "sql": s.sql, "original_sql": s.original_sql}
+                   for s in state.steps],
+    )
+    state.clean_summary = cleaning.rebuild(state.steps, state.db_path, state.logger)
+    state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.logger.log("quality_after_cleaning", before=state.dq_report.quality_score,
+                     after=state.after_report.quality_score)
+
+
+def revert_step(state: RunState, step_id: str) -> None:
+    state.clean_summary = cleaning.revert(state.steps, step_id, state.db_path, state.logger)
+    state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
