@@ -104,6 +104,10 @@ def test_click_through_every_stage(app):
     click(at, "Apply the approved steps")
     assert at.session_state["state"].steps[3].status == "rejected"
 
+    click(at, "Build the dashboard")  # Day 5: code-only export, no Claude call
+    assert at.session_state["state"].dashboard_path.exists()
+    assert any(b.label == "Download the dashboard (HTML)" for b in at.get("download_button"))
+
     click(at, "Run tool")  # breakdown_by with example arguments
     assert not at.error
 

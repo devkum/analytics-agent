@@ -50,6 +50,7 @@ from schemas.context import ContextCheck, DatasetContext, TableProfile
 from schemas.quality import CleaningStep, DQReport, SkippedIssue
 from reports.builder import build_report
 from reports.slides import build_slides
+from dashboard.export import build_dashboard
 from schemas.report import ChartSpec, ReportDraft
 
 
@@ -79,6 +80,7 @@ class RunState:
     report_draft: ReportDraft | None = None
     report_problems: list[str] = field(default_factory=list)
     report_path: Path | None = None
+    dashboard_path: Path | None = None                            # Day 5: the interactive dashboard file
     slides_path: Path | None = None                               # Day 5: the PowerPoint version
 
     @property
@@ -255,3 +257,15 @@ def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft
                                      approved_by="auto-approval" if auto else "the reviewer")
     state.logger.log("report_built", path=str(state.report_path), slides=str(state.slides_path), findings=len(keep))
     return state.report_path
+
+
+# ---------------------------------------------------------------------------
+# Day 5: the dashboard export (code only, no AI)
+# ---------------------------------------------------------------------------
+
+def export_dashboard(state: RunState) -> Path:
+    """Build runs/<run_id>/dashboard.html from the clean tables and the approved semantic layer."""
+    if not state.context_approved:
+        raise ValueError("Approve the semantic layer first: the dashboard is built from its metrics.")
+    state.dashboard_path = build_dashboard(state)
+    return state.dashboard_path
