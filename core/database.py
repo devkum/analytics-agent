@@ -78,3 +78,15 @@ def write_clean_table(table_name: str, select_sql: str, db_path: Path | None = N
     with duckdb.connect(path) as writer:
         writer.execute(f"CREATE OR REPLACE TABLE {table_name} AS {check.sql}")
         return writer.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
+
+
+def drop_clean_table(table_name: str, db_path: Path | None = None) -> None:
+    """Delete a clean_* table (used to undo cleaning). Refuses any other name, so raw data can't be dropped."""
+    if not table_name.startswith(config.CLEAN_TABLE_PREFIX) or not table_name.replace("_", "").isalnum():
+        raise ValueError(f"Refused: can only drop tables starting with '{config.CLEAN_TABLE_PREFIX}', got '{table_name}'.")
+    with duckdb.connect(str(db_path or config.DATABASE_PATH)) as writer:
+        writer.execute(f"DROP TABLE IF EXISTS {table_name}")
+
+
+def list_tables(con: duckdb.DuckDBPyConnection) -> list[str]:
+    return [row[0] for row in con.execute("SHOW TABLES").fetchall()]
