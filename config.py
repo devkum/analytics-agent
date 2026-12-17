@@ -46,7 +46,7 @@ PROFILE_SAMPLE_VALUES = 5
 # AI models
 # ---------------------------------------------------------------------------
 
-ANALYTICS_MODEL = "claude-sonnet-5-5"  # the reasoning-heavy analytics loop (Day 3)
+ANALYTICS_MODEL = "claude-haiku-5-5"   # default for the analysis plan and agent loop; Sonnet is one click away in the app
 SIMPLE_MODEL = "claude-haiku-5-5"      # quick one-shot steps: semantic layer, DQ explanations, cleaning SQL
 
 # The most text (in tokens, roughly 3/4 of a word each) Claude may write in one reply.
@@ -55,11 +55,15 @@ LLM_MAX_TOKENS = 16000
 # How many times to ask again if Claude's reply doesn't fit the required shape.
 LLM_FORMAT_RETRIES = 1
 
-# Price per million tokens in US dollars, used only to show an estimated cost.
-# Check https://www.anthropic.com/pricing if these look out of date.
+# Price per million tokens in US dollars, used to show an estimated cost and to
+# enforce the budget cap. Check https://www.anthropic.com/pricing if these look out of date.
+#   input        normal input tokens
+#   output       tokens Claude writes (thinking counts as output)
+#   cache_write  input tokens saved into the prompt cache (1.25 x input)
+#   cache_read   input tokens read back from the cache (much cheaper than input)
 PRICE_PER_MILLION_TOKENS = {
-    "claude-haiku-5-5": {"input": 0.10, "output": 0.50},
-    "claude-sonnet-5-5": {"input": 2.00, "output": 10.00},
+    "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_write": 0.125, "cache_read": 0.01},
+    "claude-sonnet-5-5": {"input": 2.00, "output": 10.00, "cache_write": 2.50, "cache_read": 0.10},
 }
 
 # Folder with the prompt text files (plain Markdown, one per agent).
@@ -75,3 +79,37 @@ MIN_SEGMENT_ROWS = 30
 
 # The most rows a tool sends back (the app can show more; the AI never needs more).
 TOOL_MAX_ROWS = 50
+
+# ---------------------------------------------------------------------------
+# The analytics agent and its cost controls (Day 3)
+# ---------------------------------------------------------------------------
+
+# Models you can pick in the app's settings for the analysis plan and the agent
+# loop. The one-shot steps (semantic layer, quality, cleaning) always use SIMPLE_MODEL.
+# The first one is the default. Haiku first: it is about 20x cheaper, which is
+# what you want while building and testing. Switch to Sonnet for the real demo.
+MODEL_CHOICES = {
+    "Haiku 5.5 (about 20x cheaper)": "claude-haiku-5-5",
+    "Sonnet 5.5 (better reasoning)": "claude-sonnet-5-5",
+}
+
+# Budget cap: the most one run may spend on Claude, in US dollars. At
+# BUDGET_WARN_SHARE of it the agent is told to wrap up; at 100% no more calls are made.
+RUN_BUDGET_USD = 1.00
+BUDGET_WARN_SHARE = 0.8
+
+# Step cap: the most tool calls the agent may make for one question.
+MAX_TOOL_CALLS = 10
+
+# How hard Claude thinks in the agent loop: "low", "medium" or "high".
+# Thinking tokens are billed as output, so higher effort costs more.
+AGENT_EFFORT = "medium"
+
+# Truncation: the most a single tool result may show Claude. The app keeps the
+# full result (and its SQL) for you and for the provenance check.
+TOOL_RESULT_ROWS_FOR_AI = 20
+TOOL_RESULT_CHARS_FOR_AI = 6000
+
+# If Sonnet declines a request for safety reasons (very rare), the API can
+# automatically re-run it on another model. Haiku has no such fallback.
+REFUSAL_FALLBACK_MODELS = {"claude-sonnet-5-5"}

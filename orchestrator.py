@@ -15,6 +15,12 @@ Day 2 stages:
                         and proposes cleaning steps, code measures each step
      -- checkpoint 2: you approve, edit or reject each step, then apply_cleaning()
   4. apply_cleaning     builds the clean_* tables and the after-cleaning score
+
+Day 3 stages:
+  5. propose_plan       Claude turns your question into 3-6 steps
+     -- checkpoint 3: you edit the plan, then approve_plan()
+  6. run_analysis       the agent loop: Claude picks tools, code runs them,
+                        findings come back with every number checked
 """
 
 import shutil
@@ -22,12 +28,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import config
+from agents import analytics_agent
 from agents.quality_agent import explain_issues
 from agents.semantic_agent import propose_context
 from agents.transform_agent import propose_cleaning
 from core import cleaning, database, dq_checks, ingestion
 from core.logger import RunLogger
 from core.semantic_checks import check_context
+from schemas.analysis import AnalysisPlan
 from schemas.context import ContextCheck, DatasetContext, TableProfile
 from schemas.quality import CleaningStep, DQReport, SkippedIssue
 
@@ -47,6 +55,10 @@ class RunState:
     not_fixed: list[SkippedIssue] = field(default_factory=list)
     clean_summary: dict = field(default_factory=dict)
     after_report: DQReport | None = None
+    question: str = ""
+    plan: AnalysisPlan | None = None
+    plan_approved: bool = False
+    analysis: analytics_agent.AgentRun | None = None
 
     @property
     def run_id(self) -> str:
@@ -127,3 +139,42 @@ def apply_cleaning(state: RunState, auto: bool = False) -> None:
 def revert_step(state: RunState, step_id: str) -> None:
     state.clean_summary = cleaning.revert(state.steps, step_id, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+
+
+def reapply_step(state: RunState, step_id: str) -> None:
+    state.clean_summary = cleaning.reapply(state.steps, step_id, state.db_path, state.logger)
+    state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+
+
+# ---------------------------------------------------------------------------
+# Day 3: the analysis
+# ---------------------------------------------------------------------------
+
+def propose_plan(state: RunState, llm, question: str, model: str, feedback: str = "") -> None:
+    """Stage 5: Claude proposes an analysis plan for your question."""
+    state.question = question
+    state.plan = analytics_agent.propose_plan(question, state.context, llm, model, state.db_path, feedback, state.logger)
+    state.plan_approved = False
+    state.analysis = None
+
+
+def approve_plan(state: RunState, proposed: AnalysisPlan, approved: AnalysisPlan, auto: bool = False) -> None:
+    """Checkpoint 3: record what Claude proposed vs what you approved."""
+    if not approved.steps:
+        raise ValueError("The plan needs at least one step.")
+    state.plan, state.plan_approved = approved, True
+    state.logger.log(
+        "checkpoint_approved", checkpoint="analysis_plan", auto_approved=auto,
+        edited=proposed.model_dump() != approved.model_dump(),
+        proposed=proposed.model_dump(), approved=approved.model_dump(),
+    )
+
+
+def run_analysis(state: RunState, llm, model: str, on_event=None) -> analytics_agent.AgentRun:
+    """Stage 6: the agent loop on the approved plan."""
+    if not state.plan_approved:
+        raise ValueError("Approve the analysis plan first.")
+    state.analysis = analytics_agent.run_analysis(
+        state.question, state.plan, state.context, llm, model, state.db_path, state.logger, on_event,
+    )
+    return state.analysis

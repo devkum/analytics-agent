@@ -9,16 +9,22 @@ Each tool is registered with:
 
 run_tool() is the single door every tool call goes through: it checks the
 arguments, runs the tool on a read-only connection, catches mistakes, and
-logs the call. On Day 3 the agent loop will call run_tool() for every tool
-Claude asks for; today the app's "Try a tool" panel uses it.
+logs the call. The agent loop (Day 3) calls run_tool() for every tool Claude
+asks for, and the app's "Try a tool" panel uses it too.
+
+result_for_ai() is the Day 3 cost control: it trims a result down to what
+Claude needs to read before it goes into the conversation.
 """
 
+import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal
 
 from pydantic import BaseModel, Field, ValidationError
+
+import config
 
 from core import database
 from schemas.context import DatasetContext
@@ -130,3 +136,40 @@ def run_tool(name: str, args: dict, context: DatasetContext, db_path: Path | Non
             sql=result.sql, row_count=result.row_count, summary=result.summary, note=result.note, error=result.error,
         )
     return result
+
+
+def result_for_ai(call_id: str, result: ToolResult,
+                  max_rows: int = config.TOOL_RESULT_ROWS_FOR_AI,
+                  max_chars: int = config.TOOL_RESULT_CHARS_FOR_AI) -> str:
+    """
+    The text Claude reads for one tool result: the headline numbers, up to
+    max_rows rows, and any note or error, as JSON, at most about max_chars long.
+
+    Why trim? In the agent loop every result stays in the conversation, and the
+    whole conversation is re-sent on each later turn. A 1,000-row result would be
+    paid for again and again. The SQL is left out too (Claude didn't write it and
+    doesn't need it). The full result and its SQL are kept in the app and the log,
+    and the provenance check uses the full result.
+
+    Analogy: sending your manager the top 20 rows with "full file attached",
+    instead of pasting the whole export into the email.
+    """
+    payload = {
+        "id": call_id, "tool": result.tool, "summary": result.summary,
+        "columns": result.columns, "rows": result.rows[:max_rows],
+        "row_count": result.row_count, "note": result.note, "error": result.error,
+    }
+    shown = len(payload["rows"])
+    text = json.dumps(payload, default=str)
+    while len(text) > max_chars and shown > 5:
+        shown //= 2
+        payload["rows"] = result.rows[:shown]
+        text = json.dumps(payload, default=str)
+    if shown < result.row_count:
+        payload["note"] = (payload["note"] + " " if payload["note"] else "") + (
+            f"Showing the first {shown} of {result.row_count} rows to save cost; ask a narrower question "
+            "(e.g. top_n) if you need others.")
+        text = json.dumps(payload, default=str)
+    if len(text) > max_chars:
+        text = text[:max_chars] + ' ... [cut: result too long]"}'
+    return text
