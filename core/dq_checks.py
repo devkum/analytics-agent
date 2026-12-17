@@ -46,8 +46,11 @@ def is_id_column(name: str) -> bool:
     return name.lower().endswith("_id")
 
 
-def make_issue(check, table, column, severity, rows, total, examples, description) -> DQIssue:
+def make_issue(check, table, column, severity, rows, total, examples, description,
+               condition: str | None = None, key: str | None = None) -> DQIssue:
     return DQIssue(
+        row_condition=condition,
+        key_column=key,
         check=check,
         table=table,
         column=column,
@@ -77,6 +80,7 @@ def check_nulls(con, profile: TableProfile) -> list[DQIssue]:
         issues.append(make_issue(
             "nulls", profile.table_name, col.name, severity, col.null_count, profile.row_count, [],
             f"{col.null_count:,} rows ({col.null_pct}%) have no value in {col.name}.",
+            condition=f"t.{q(col.name)} IS NULL",
         ))
     return issues
 
@@ -128,6 +132,8 @@ def check_duplicate_keys(con, profile: TableProfile) -> list[DQIssue]:
     return [make_issue(
         "duplicate_keys", t, key, "high", len(rows), profile.row_count, [r[0] for r in rows],
         f"{len(rows):,} {key} values appear with different details in more than one row.",
+        condition=f"t.{k} IN (SELECT {k} FROM (SELECT DISTINCT * FROM {t}) GROUP BY {k} HAVING COUNT(*) > 1)",
+        key=key,
     )]
 
 
@@ -144,6 +150,7 @@ def check_negative_values(con, profile: TableProfile) -> list[DQIssue]:
             issues.append(make_issue(
                 "negative_values", t, col.name, "medium", count, profile.row_count, examples,
                 f"{count:,} rows have a negative {col.name}. This may be valid (e.g. refunds) or an entry error.",
+                condition=f"t.{c} < 0",
             ))
     return issues
 
@@ -167,6 +174,7 @@ def check_outliers(con, profile: TableProfile) -> list[DQIssue]:
             issues.append(make_issue(
                 "outliers", t, col.name, "low", count, profile.row_count, examples,
                 f"{count:,} rows have {col.name} above {limit:,.0f} (5x the 99th percentile of {p99:,.0f}).",
+                condition=f"ABS(t.{c}) > {limit!r}",
             ))
     return issues
 
@@ -186,6 +194,7 @@ def check_future_dates(con, profile: TableProfile, today: date | None = None) ->
             issues.append(make_issue(
                 "future_dates", t, col.name, "medium", count, profile.row_count, examples,
                 f"{count:,} rows have a {col.name} after today ({today}).",
+                condition=f"CAST(t.{c} AS DATE) > DATE '{today}'",
             ))
     return issues
 
@@ -243,6 +252,7 @@ def check_orphan_keys(con, profiles: list[TableProfile]) -> list[DQIssue]:
                 issues.append(make_issue(
                     "orphan_keys", child.table_name, key, "high", count, child.row_count, examples,
                     f"{count:,} rows in {child.table_name} point to a {key} that does not exist in {parent}.",
+                    condition=f"t.{k} IS NOT NULL AND t.{k} NOT IN (SELECT {k} FROM {parent} WHERE {k} IS NOT NULL)",
                 ))
     return issues
 
@@ -254,6 +264,7 @@ def check_date_order(con, rule: DateOrderRule, profiles: list[TableProfile]) -> 
     if rule.earlier_table == rule.later_table:
         base = f"FROM {rule.later_table} b WHERE b.{l} < b.{e}"
         pick = f"b.{e}, b.{l}"
+        condition = f"t.{l} < t.{e}"
     else:
         j = q(rule.join_column)
         # DISTINCT on the earlier table so duplicate rows there don't double count.
@@ -263,6 +274,8 @@ def check_date_order(con, rule: DateOrderRule, profiles: list[TableProfile]) -> 
             f"WHERE b.{l} < a.{e}"
         )
         pick = f"b.{j}, a.{e}, b.{l}"
+        condition = (f"t.{j} IN (SELECT b.{j} FROM {rule.later_table} b JOIN (SELECT DISTINCT {j}, {e} "
+                     f"FROM {rule.earlier_table}) a ON a.{j} = b.{j} WHERE b.{l} < a.{e})")
     count = con.execute(f"SELECT COUNT(*) {base}").fetchone()[0]
     if not count:
         return []
@@ -271,6 +284,7 @@ def check_date_order(con, rule: DateOrderRule, profiles: list[TableProfile]) -> 
         "date_order", rule.later_table, rule.later_column, "high", count, later_total, examples,
         f"{count:,} rows have {rule.later_table}.{rule.later_column} before "
         f"{rule.earlier_table}.{rule.earlier_column}, which should be impossible.",
+        condition=condition,
     )]
 
 

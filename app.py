@@ -37,6 +37,7 @@ from pydantic import ValidationError
 import config
 import orchestrator
 from core import cleaning
+from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import estimate_continue_cost
@@ -318,6 +319,8 @@ def stage_cleaning() -> None:
     st.subheader(f"Issues found ({len(report.issues)})")
     st.dataframe(issues_frame(report), hide_index=True, width="stretch")
 
+    user_steps, actions = issue_actions_section(report, v)
+
     st.subheader("Proposed cleaning steps")
     st.write(
         "Each step is one SELECT that reads from {input}, the table as it was before the step. Raw tables "
@@ -325,7 +328,7 @@ def stage_cleaning() -> None:
         "goes through the same SQL guard. Rows changed is measured by code, as if the step ran alone on the raw table."
     )
     ok_key = lambda step: f"ok_{step.step_id}_{v}"
-    usable = [s for s in ss.state.steps if not s.error]
+    usable = [s for s in claude_steps() if not s.error]
 
     def set_all(value: bool) -> None:
         for s in usable:
@@ -335,7 +338,7 @@ def stage_cleaning() -> None:
     b1.button("Approve all steps", on_click=set_all, args=(True,), disabled=not usable)
     b2.button("Clear all", on_click=set_all, args=(False,), disabled=not usable)
 
-    for step in ss.state.steps:
+    for step in claude_steps():
         with st.container(border=True):
             head, switch = st.columns([4, 1])
             head.markdown(f"**{step.step_id}. {step.title}**  ·  table `{step.table}`  ·  fixes issues "
@@ -358,21 +361,75 @@ def stage_cleaning() -> None:
             st.write(f"Issue {n.issue_number}: {n.reason}")
 
     approved = {s.step_id for s in usable if ss.get(ok_key(s))}
-    skipped = [s.step_id for s in ss.state.steps if s.step_id not in approved]
-    st.write(f"**{len(approved)} of {len(ss.state.steps)} steps approved.**")
+    skipped = [s.step_id for s in claude_steps() if s.step_id not in approved]
+    st.write(f"**{len(approved)} of {len(claude_steps())} of Claude's steps approved"
+             + (f", plus {len(user_steps)} action(s) of your own.**" if user_steps else ".**"))
     if skipped:
         st.info(f"Steps {', '.join(skipped)} will be skipped. You can still apply them on the next screen, "
                 "or come back here.")
+    broken = [u.step_id for u in user_steps if u.error]
+    if broken:
+        st.warning(f"Your action(s) {', '.join(broken)} have an error and will be skipped until you fix them.")
     if st.button("Apply the approved steps", type="primary"):
-        for step in ss.state.steps:
+        for step in claude_steps():
             if step.step_id in approved:
                 step.status = "edited" if step.sql != step.original_sql else "approved"
             else:
                 step.status = "rejected"
         with st.spinner("Building clean tables and re-running the quality checks..."):
-            orchestrator.apply_cleaning(ss.state)
+            orchestrator.apply_cleaning(ss.state, user_steps=[u for u in user_steps if not u.error],
+                                        issue_actions=actions)
         ss.stage = "done"
         st.rerun()
+
+
+def claude_steps() -> list:
+    """Claude's proposed steps (s1, s2, ...), without your own actions (u1, u2, ...)."""
+    return [s for s in ss.state.steps if not s.step_id.startswith("u")]
+
+
+def issue_actions_section(report, v: int) -> tuple[list, dict]:
+    """
+    Day 5: an action you pick for every issue, including ones Claude left alone.
+    Returns your actions as checked cleaning steps, and your choices (to pre-fill later).
+    """
+    st.subheader("Your action for each issue")
+    st.caption("Pick what happens to the rows each issue found. Code writes the SQL from the check that counted "
+               "them, so the action hits exactly those rows. Your actions run after Claude's steps below.")
+    covered = {n: s.step_id for s in claude_steps() for n in s.fixes_issues}
+    steps, chosen = [], {}
+    for n, issue in enumerate(report.issues, start=1):
+        options = actions_for(issue)
+        saved = ss.state.issue_actions.get(n, {})
+        with st.container(border=True):
+            left, right = st.columns([3, 2])
+            where = f"{issue.table}.{issue.column}" if issue.column else issue.table
+            left.markdown(f"**{n}. {issue.check.replace('_', ' ')}** in `{where}`: {issue.rows_affected:,} rows "
+                          f"({issue.pct_affected}%)  \n{issue.description}")
+            if n in covered:
+                left.caption(f"Claude's step {covered[n]} below already proposes a fix. Leave this as is unless "
+                             "you want something different.")
+            action = right.selectbox("Action", options, format_func=lambda a, i=issue: label_for(i, a),
+                                     index=options.index(saved.get("action", "leave")), key=f"act_{n}_{v}")
+            if action == "leave":
+                continue
+            value = sql = None
+            if action == "fill":
+                value = right.text_input("Default value", saved.get("value", "Unknown"), key=f"fill_{n}_{v}")
+            if action == "sql":
+                profile = next(p for p in ss.state.profiles if p.table_name == issue.table)
+                start_sql = saved.get("sql") or action_sql(issue, "exclude", profile)
+                sql = st.text_area("Your SQL (reads from {input})", start_sql, key=f"usql_{n}_{v}", height=80)
+            step = build_step(n, issue, action, ss.state.profiles, value or "", sql, ss.state.db_path)
+            chosen[n] = {"action": action, "value": value, "sql": sql}
+            if step.error:
+                st.error(f"Code rejected this: {step.error}")
+            else:
+                verb = "flags" if action == "flag" else "changes"
+                st.caption(f"Impact preview: {verb} {step.rows_changed:,} of {step.rows_before:,} rows "
+                           f"({step.rows_before - step.rows_after:,} removed).  `{step.sql}`")
+            steps.append(step)
+    return steps, chosen
 
 
 # ---------------------------------------------------------------------------
