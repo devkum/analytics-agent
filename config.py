@@ -46,7 +46,7 @@ PROFILE_SAMPLE_VALUES = 5
 # AI models
 # ---------------------------------------------------------------------------
 
-ANALYTICS_MODEL = "claude-sonnet-5-5"  # the reasoning-heavy analytics loop (Day 3)
+ANALYTICS_MODEL = "claude-haiku-5-5"   # default for the analysis plan and agent loop; Sonnet is one click away in the app
 SIMPLE_MODEL = "claude-haiku-5-5"      # quick one-shot steps: semantic layer, DQ explanations, cleaning SQL
 
 # The most text (in tokens, roughly 3/4 of a word each) Claude may write in one reply.
@@ -86,9 +86,11 @@ TOOL_MAX_ROWS = 50
 
 # Models you can pick in the app's settings for the analysis plan and the agent
 # loop. The one-shot steps (semantic layer, quality, cleaning) always use SIMPLE_MODEL.
+# The first one is the default. Haiku first: it is about 20x cheaper, which is
+# what you want while building and testing. Switch to Sonnet for the real demo.
 MODEL_CHOICES = {
-    "Sonnet 5.5 (better reasoning)": "claude-sonnet-5-5",
     "Haiku 5.5 (about 20x cheaper)": "claude-haiku-5-5",
+    "Sonnet 5.5 (better reasoning)": "claude-sonnet-5-5",
 }
 
 # Budget cap: the most one run may spend on Claude, in US dollars. At

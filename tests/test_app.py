@@ -103,7 +103,8 @@ def test_question_plan_and_findings(app):
     click(at, "Continue: ask a question")
     assert at.title[0].value == "6. Ask a question"
 
-    at.selectbox(key="model_label").set_value("Haiku 5.5 (about 20x cheaper)")
+    assert at.selectbox(key="model_label").value.startswith("Haiku")  # cheap model by default
+    at.selectbox(key="model_label").set_value("Sonnet 5.5 (better reasoning)")
     at.run()
     click(at, "Propose an analysis plan")
     assert "Checkpoint 3" in at.title[0].value
@@ -118,6 +119,6 @@ def test_question_plan_and_findings(app):
     assert at.session_state["state"].plan.analyst_notes == "Also compare delivery partners."
     run = at.session_state["state"].analysis
     assert run.stopped == "submitted" and run.provenance == []
-    assert run.model == "claude-haiku-5-5"            # the sidebar switch reached the agent
+    assert run.model == "claude-sonnet-5-5"           # the sidebar switch reached the agent
     assert run.result.findings[0].numbers[0].value < 0  # the planted November drop
     assert any("Every number was traced" in s.value for s in at.success)

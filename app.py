@@ -44,7 +44,7 @@ st.set_page_config(page_title="Analytics Agent", layout="wide")
 ss = st.session_state
 ss.setdefault("stage", "load")
 ss.setdefault("version", 0)  # bumped whenever Claude makes a new proposal, so the edit tables reset
-ss.setdefault("model_label", next(iter(config.MODEL_CHOICES)))  # Sonnet by default
+ss.setdefault("model_label", next(iter(config.MODEL_CHOICES)))  # Haiku by default (first in the list)
 ss.setdefault("budget", config.RUN_BUDGET_USD)
 DEMO_QUESTION = ("Why did revenue decline in November compared with October, "
                  "and which cities and product categories drove it?")
@@ -220,7 +220,9 @@ def stage_semantic() -> None:
     metrics = st.data_editor(
         pd.DataFrame([m.model_dump() for m in ctx.metrics]), key=f"metrics_{v}", num_rows="dynamic",
         hide_index=True, width="stretch",
-        column_config={"additive": st.column_config.CheckboxColumn(help="Do segment values add up to the total?")},
+        column_config={"additive": st.column_config.CheckboxColumn(
+            help="Do the values for each segment add up to the total? Revenue: yes (city A + city B = total). "
+                 "Distinct customers, averages and ratios: no.")},
     )
 
     st.subheader("Joins")

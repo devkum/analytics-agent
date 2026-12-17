@@ -34,7 +34,7 @@ streamlit run app.py
 # or run every Day 2 stage from the terminal, approving everything automatically:
 python run_day2.py
 # Day 3: the whole pipeline plus one question to the analytics agent
-python run_day3.py --model haiku     # cheap test run; drop --model for Sonnet
+python run_day3.py                  # cheap test run on Haiku; add --model sonnet for Sonnet
 ```
 
 ## What is in the project so far
