@@ -461,24 +461,46 @@ def ask_for_plan(feedback: str = "") -> None:
 # Stage 7: checkpoint 3, the analysis plan
 # ---------------------------------------------------------------------------
 
+CLAUDE_DECIDES = "Claude decides"
+
+
+def fit_height(text: str, chars_per_line: int = 90) -> int:
+    """Pixel height for a text area so the whole text shows without scrolling (Streamlit's minimum is 68)."""
+    lines = max(1, -(-len(text) // chars_per_line))  # round up
+    return max(68, 26 * lines + 30)
+
+
 def stage_plan() -> None:
     st.title("7. Checkpoint 3: review the analysis plan")
     st.write("This is what the agent intends to do. Edit, add or delete steps, then approve. The agent "
              f"follows the plan with at most {config.MAX_TOOL_CALLS} tool calls, and every number it reports "
              "is checked against the tool result it came from.")
     plan, v = ss.state.plan, ss.version
-    restated = st.text_input("The question, as Claude understood it", plan.question, key=f"pq_{v}")
+    # A text area grows downwards instead of scrolling sideways; size it to fit the text.
+    restated = st.text_area("The question, as Claude understood it", plan.question, key=f"pq_{v}",
+                            height=fit_height(plan.question))
+    st.caption("Edit, add or delete steps. Leave the tool as \"Claude decides\" if you are not sure which one fits.")
     steps = st.data_editor(
-        pd.DataFrame([s.model_dump() for s in plan.steps]), key=f"steps_{v}", num_rows="dynamic",
-        hide_index=False, width="stretch",
-        column_config={"step": st.column_config.TextColumn(width="large"),
-                       "tool": st.column_config.SelectboxColumn(options=list(TOOLS), required=True)},
+        pd.DataFrame([{"step": s.step, "tool": s.tool or CLAUDE_DECIDES} for s in plan.steps]),
+        key=f"steps_{v}", num_rows="dynamic", hide_index=False, width="stretch",
+        column_config={"step": st.column_config.TextColumn(width="large", required=True),
+                       "tool": st.column_config.SelectboxColumn(options=[CLAUDE_DECIDES, *TOOLS], default=CLAUDE_DECIDES)},
+    )
+    notes = st.text_area(
+        "Anything else you want the analysis to look at", key=f"notes_{v}", height=110,
+        placeholder="Your own hypotheses and business knowledge, in plain English. For example: check whether the "
+                    "drop is linked to delivery partner DP03, which changed its service in late October; compare "
+                    "new and returning customers. The agent treats these as instructions and reports on each one.",
     )
     st.caption(f"Model: {ss.model_label}  ·  budget left: ${get_llm().remaining_usd:.2f}")
 
     if st.button("Approve plan and run the analysis", type="primary"):
         try:
-            approved = AnalysisPlan(question=restated, steps=records(steps))
+            approved = AnalysisPlan(
+                question=restated.strip(), analyst_notes=notes.strip(),
+                steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
+                       for r in records(steps) if r.get("step")],
+            )
             orchestrator.approve_plan(ss.state, ss.proposed_plan, approved)
         except (ValidationError, ValueError) as e:
             st.error(f"The plan isn't complete: {e}")
@@ -510,6 +532,8 @@ def stage_findings() -> None:
     run = ss.state.analysis
     st.title("8. Findings")
     st.caption(f"Question: {run.question}")
+    if run.plan.analyst_notes:
+        st.caption(f"Your instructions to the agent: {run.plan.analyst_notes}")
     c1, c2, c3 = st.columns(3)
     c1.metric("Tool calls", f"{len(run.tool_calls)} / {config.MAX_TOOL_CALLS}")
     c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")

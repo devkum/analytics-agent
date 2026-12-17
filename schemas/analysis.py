@@ -2,7 +2,9 @@
 schemas/analysis.py: the agreed shapes for the analytics agent (Day 3).
 
   AnalysisPlan    the 3-6 steps Claude intends to take for your question.
-                  You review and edit it at checkpoint 3 before any tool runs.
+                  You review and edit it at checkpoint 3 before any tool runs,
+                  and can add your own instructions in analyst_notes (things
+                  you know from the business that Claude doesn't).
   AnalysisResult  what Claude hands in at the end through the submit_findings
                   tool: a direct answer, findings, caveats, and what the data
                   can't tell us.
@@ -23,12 +25,13 @@ Confidence = Literal["established", "likely", "not_established"]
 
 class PlanStep(BaseModel):
     step: str = Field(description="One sentence: what this step finds out, e.g. 'Size the revenue change, November vs October'.")
-    tool: str = Field(description="The tool you expect to use for it, from the tool list.")
+    tool: str = Field(default="", description="The tool you expect to use for it, from the tool list.")
 
 
 class AnalysisPlan(BaseModel):
     question: str = Field(description="The question restated precisely: which metric, which periods, what is compared.")
     steps: list[PlanStep] = Field(description="3 to 6 steps in the order you will take them.")
+    analyst_notes: str = Field(default="", description="Leave this empty: the human reviewer fills it in.")
 
 
 class NumberRef(BaseModel):

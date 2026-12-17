@@ -108,8 +108,14 @@ def test_question_plan_and_findings(app):
     click(at, "Propose an analysis plan")
     assert "Checkpoint 3" in at.title[0].value
 
+    # The question box grows to fit, and the analyst can add their own instructions.
+    box = lambda label: next(t for t in at.text_area if t.label == label)
+    assert box("The question, as Claude understood it").value == PLAN["question"]
+    box("Anything else you want the analysis to look at").input("Also compare delivery partners.")
+    at.run()
     click(at, "Approve plan and run the analysis")
     assert at.title[0].value == "8. Findings"
+    assert at.session_state["state"].plan.analyst_notes == "Also compare delivery partners."
     run = at.session_state["state"].analysis
     assert run.stopped == "submitted" and run.provenance == []
     assert run.model == "claude-haiku-5-5"            # the sidebar switch reached the agent
