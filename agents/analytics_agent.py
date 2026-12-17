@@ -138,6 +138,7 @@ def propose_plan(question: str, context: DatasetContext, llm, model: str, db_pat
         prompt += f"\n\nThe reviewer gave this feedback on an earlier plan. Follow it:\n{feedback}"
     plan = llm.ask(stage="analysis_plan", system=load_prompt("analysis_plan"), prompt=prompt,
                    output_schema=AnalysisPlan, model=model)
+    plan.analyst_notes = ""  # that box is yours, not Claude's
     if logger:
         logger.log("plan_proposed", question=question, plan=plan.model_dump())
     return plan
@@ -179,7 +180,15 @@ class AgentRun:
 
 
 def plan_as_text(plan: AnalysisPlan) -> str:
-    return "\n".join(f"{n}. {s.step} (tool: {s.tool})" for n, s in enumerate(plan.steps, start=1))
+    """The approved plan as text for Claude, including anything the analyst added."""
+    text = "\n".join(f"{n}. {s.step} (tool: {s.tool or 'your choice'})" for n, s in enumerate(plan.steps, start=1))
+    if plan.analyst_notes.strip():
+        text += (
+            "\n\nThe analyst added these instructions from their knowledge of the business. They take priority "
+            "over the steps above: follow them, and say in your findings what you found for each one "
+            "(or that the data can't show it):\n" + plan.analyst_notes.strip()
+        )
+    return text
 
 
 def limit_notes(run: AgentRun, llm) -> list[str]:

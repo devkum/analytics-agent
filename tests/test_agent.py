@@ -145,3 +145,22 @@ def test_reminds_once_if_claude_stops_without_submitting(tiny_db, tiny_context):
     run = run_analysis("Why?", PLAN, tiny_context, llm, "claude-haiku-5-5", tiny_db)
     assert run.stopped == "no_submit"
     assert "submit_findings" in llm.chat_requests[1]["messages"][-1]["content"]
+
+
+def test_analyst_instructions_reach_claude_and_steps_may_leave_the_tool_open(tiny_db, tiny_context):
+    data = PLAN.model_dump()
+    data["analyst_notes"] = "Check whether Pune's drop is linked to the delivery partner."
+    data["steps"].append({"step": "Look at new vs returning customers", "tool": ""})
+    plan = AnalysisPlan.model_validate(data)
+    llm = FakeLLM(turns=[[tool(SUBMIT, findings([], headline="Revenue rose."))]])
+    run_analysis("Why?", plan, tiny_context, llm, "claude-haiku-5-5", tiny_db)
+    first = llm.chat_requests[0]["messages"][0]["content"]
+    assert "Check whether Pune's drop is linked to the delivery partner." in first
+    assert "take priority" in first
+    assert "3. Look at new vs returning customers (tool: your choice)" in first
+
+
+def test_claude_cannot_fill_the_analyst_box(tiny_db, tiny_context):
+    llm = FakeLLM(answers=[{**PLAN.model_dump(), "analyst_notes": "I, Claude, wrote this."}])
+    plan = propose_plan("Why?", tiny_context, llm, "claude-haiku-5-5", tiny_db)
+    assert plan.analyst_notes == ""
