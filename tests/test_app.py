@@ -74,16 +74,29 @@ def test_click_through_every_stage(app):
 
     click(at, "Approve and continue")
     assert "Checkpoint 2" in at.title[0].value
-    boxes = [c for c in at.checkbox if c.label == "Approve this step"]
-    assert len(boxes) == 4
-    for box in boxes[:3]:   # approve three steps, leave the fourth unticked (= rejected)
-        box.check()
+    switches = lambda: [t for t in at.toggle if t.label == "Approve this step"]
+    assert len(switches()) == 4
+    click(at, "Approve all steps")
+    assert all(t.value for t in switches())
+    switches()[3].set_value(False)   # leave the fourth off (= rejected)
     at.run()
+    assert any("Steps s4 will be skipped" in i.value for i in at.info)
 
     click(at, "Apply the approved steps")
     assert at.title[0].value == "5. Clean data ready"
     steps = at.session_state["state"].steps
     assert [s.status for s in steps] == ["approved", "approved", "approved", "rejected"]
+
+    click(at, "Apply")                # changed my mind: apply the skipped step after all
+    assert steps[3].status == "approved" and steps[3].output_table
+
+    click(at, "Back to checkpoint 2")  # go back: the switches show what was decided
+    assert "Checkpoint 2" in at.title[0].value
+    assert all(t.value for t in switches())
+    switches()[3].set_value(False)
+    at.run()
+    click(at, "Apply the approved steps")
+    assert at.session_state["state"].steps[3].status == "rejected"
 
     click(at, "Run tool")  # breakdown_by with example arguments
     assert not at.error

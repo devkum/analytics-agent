@@ -95,6 +95,16 @@ def test_revert_rebuilds_without_the_step(messy_db):
     assert "clean_orders_s1" not in tables
 
 
+def test_reapply_brings_a_skipped_step_back_in_its_place(messy_db):
+    steps = [step("s1", "SELECT DISTINCT * FROM {input}"), step("s2", "SELECT * FROM {input} WHERE amount >= 0")]
+    steps[0].status = "rejected"
+    cleaning.rebuild(steps, messy_db)
+    summary = cleaning.reapply(steps, "s1", messy_db)
+
+    assert steps[0].status == "approved" and steps[0].output_table == "clean_orders_s1"
+    assert summary["orders"]["built_from"] == "clean_orders_s2"  # s1 then s2, original order kept
+
+
 def test_edited_sql_is_checked_again(messy_db):
     s = step("s1", "SELECT DISTINCT * FROM {input}", status="proposed")
     cleaning.edit_step(s, "SELECT * FROM {input}; DROP TABLE orders", messy_db)
