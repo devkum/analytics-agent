@@ -1,0 +1,151 @@
+"""
+Tests for the report (Day 4): placeholders are filled by code, typed digits and
+unknown placeholders are caught, and the HTML report holds what was approved.
+Uses FakeLLM and the demo data, so it is free.
+"""
+
+import json
+
+import pytest
+
+import config
+import orchestrator
+from agents.report_agent import ReportNumber, check_draft, check_text, fill, number_catalogue
+from data.generate_ecommerce import generate
+from schemas.analysis import AnalysisResult, ProvenanceIssue
+from schemas.report import ReportDraft
+from tests.fakes import FakeLLM, text, tool
+from tests.test_pipeline import CLEANING, ECOMMERCE_CONTEXT
+
+NUMBERS = [ReportNumber("n1", 97412345.0, "revenue, 2026-10", "97.4M", "KPI card"),
+           ReportNumber("n2", -6.27, "revenue change %", "-6.27%", "finding 1, t1")]
+
+
+def test_fill_and_check():
+    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell -6.27% from 97.4M."
+    assert check_text("Revenue fell {n2} in November 2026.", NUMBERS) == []  # years are not measurements
+    assert check_text("Partner DP03 slowed down.", NUMBERS) == []             # ids with digits are fine
+    problems = check_text("Revenue fell 6.3% and {n7} orders.", NUMBERS)
+    assert any("{n7} is not in the numbers list" in p for p in problems)
+    assert any("'6.3'" in p for p in problems)
+    draft = ReportDraft(title="Revenue fell", executive_summary="By {n2}.", recommendations=["Fix 3 cities."])
+    assert check_draft(draft, NUMBERS) == ["Recommendation 1: '3' was typed as digits instead of a placeholder, "
+                                           "so it isn't traced to a result."]
+
+
+def test_catalogue_leaves_out_untraced_numbers_and_dropped_findings():
+    result = AnalysisResult.model_validate({
+        "answer": "a", "caveats": [], "not_established": [], "next_questions": [],
+        "findings": [{"headline": "h", "detail": "", "confidence": "established",
+                      "numbers": [{"value": 10, "label": "good", "evidence": "t1"},
+                                  {"value": 99, "label": "bad", "evidence": "t1"}]},
+                     {"headline": "h2", "detail": "", "confidence": "likely",
+                      "numbers": [{"value": 5, "label": "dropped", "evidence": "t2"}]}],
+    })
+    failed = [ProvenanceIssue(finding=1, value=99.0, evidence="t1", problem="not in t1")]
+    numbers = number_catalogue(result, failed, keep=[1])
+    assert [(n.key, n.value) for n in numbers] == [("n1", 10)]
+
+
+# ---------------------------------------------------------------------------
+# The whole Day 4 flow on the demo data
+# ---------------------------------------------------------------------------
+
+OCT_NOV = {"period_a": "2026-10", "period_b": "2026-11"}
+PLAN = {"question": "Why did revenue fall from 2026-10 to 2026-11?",
+        "steps": [{"step": "Size it", "tool": "compare_periods"}, {"step": "By city", "tool": "breakdown_by"}]}
+
+
+def submit(messages):
+    """Read the real results of t1 and t2 and cite them, like a well-behaved Claude."""
+    results = [json.loads(block["content"]) for block in messages[-1]["content"] if block.get("type") == "tool_result"]
+    t1, t2 = results
+    worst = min(t2["rows"], key=lambda r: r["change"])
+    return [tool("submit_findings", {
+        "answer": "Revenue fell, mostly in one city.", "caveats": ["Synthetic data."],
+        "not_established": ["Why the city fell."], "next_questions": ["Check delivery partners."],
+        "findings": [
+            {"headline": f"Revenue fell by {t1['summary']['pct_change']}%.", "detail": "", "confidence": "established",
+             "numbers": [{"value": t1["summary"]["pct_change"], "label": "revenue change %", "evidence": "t1"}]},
+            {"headline": f"{worst['segment']} lost the most revenue.", "detail": "", "confidence": "established",
+             "numbers": [{"value": worst["change"], "label": f"{worst['segment']} revenue change", "evidence": "t2"}]},
+        ],
+    })]
+
+
+@pytest.fixture(scope="module")
+def state(tmp_path_factory):
+    raw = tmp_path_factory.mktemp("raw")
+    generate(raw)
+    old = config.RUNS_DIR
+    config.RUNS_DIR = tmp_path_factory.mktemp("runs")
+    llm = FakeLLM([
+        ECOMMERCE_CONTEXT,
+        {"items": [{"issue_number": n, "explanation": "Explained."} for n in range(1, 40)]},
+        CLEANING,
+        PLAN,
+        {"charts": [{"finding": 2, "chart_type": "bar", "source": "t2", "x": "segment", "y": ["change"],
+                     "title": "Pune lost the most"}]},
+        # first report draft types a digit -> code sends it back once; the second draft is clean
+        {"title": "Revenue fell", "executive_summary": "Revenue fell 6% in November.", "recommendations": ["Ask why."]},
+        {"title": "Pune drove November's revenue drop", "executive_summary": "Revenue fell by {n1}, led by a {n2} "
+         "change in Pune.", "recommendations": ["Ask the delivery team about Pune.", "Recheck in December."]},
+    ], turns=[[text("Sizing it."), tool("compare_periods", {"metric": "revenue", **OCT_NOV}),
+               tool("breakdown_by", {"metric": "revenue", "dimension": "city", **OCT_NOV})], submit])
+    try:
+        s = orchestrator.start_run(raw)
+        orchestrator.propose_semantics(s, llm)
+        orchestrator.approve_semantics(s, s.context, s.context, auto=True)
+        orchestrator.propose_quality(s, llm)
+        for step in s.steps:
+            step.status = "approved"
+        orchestrator.apply_cleaning(s, auto=True)
+        orchestrator.propose_plan(s, llm, "Why did revenue fall?", "fake")
+        orchestrator.approve_plan(s, s.plan, s.plan, auto=True)
+        orchestrator.run_analysis(s, llm, "fake")
+        orchestrator.propose_charts(s, llm)
+        orchestrator.draft_report(s, llm)
+        s.llm = llm
+        yield s
+    finally:
+        config.RUNS_DIR = old
+
+
+def test_charts_and_kpis(state):
+    assert state.analysis.stopped == "submitted" and state.analysis.provenance == []
+    assert state.charts[2].title == "Pune lost the most"
+    assert 1 not in state.charts                              # Claude skipped finding 1
+    assert state.kpis and state.kpis[0].period_b == "2026-11"  # the demo data ends with a complete November
+
+
+def test_draft_was_retried_once_and_is_clean(state):
+    assert state.llm.stages.count("report") == 2
+    assert state.report_problems == []
+    assert "Pune" in fill(state.report_draft.executive_summary, state.report_numbers)
+    assert "{n" not in fill(state.report_draft.executive_summary, state.report_numbers)
+
+
+def test_report_html_holds_what_was_approved(state):
+    proposed = state.report_draft
+    edited = proposed.model_copy(update={"recommendations": [*proposed.recommendations, "Look again in 2 weeks."]})
+    path = orchestrator.approve_report(state, proposed, edited, keep=[2], charts=state.charts, cost_usd=0.0123)
+    html = path.read_text(encoding="utf-8")
+    assert path.name == "report.html"
+    assert "Pune drove November&#39;s revenue drop" in html          # the title (HTML-escaped)
+    assert state.report_numbers[0].display in html                 # a placeholder filled with its number
+    assert "Pune lost the most revenue." in html                   # the kept finding
+    assert "Revenue fell by" not in html.split("Findings")[1].split("Recommendations")[0]  # finding 1 was dropped
+    assert "1 finding(s) were left out" in html
+    assert "plotly" in html.lower()                                 # the chart, with its library inside
+    assert "SELECT" in html and "Appendix" in html                  # the SQL behind every result
+    assert "Quality score" in html and "approved by reviewer" in html
+    assert "$0.0123" in html
+    # the reviewer's edit typed a digit: flagged and logged, but the reviewer decides
+    assert state.report_problems and "'2'" in state.report_problems[0]
+    log = state.logger.path.read_text()
+    assert '"checkpoint": "report"' in log and '"dropped_findings": [1]' in log and '"report_built"' in log
+
+
+def test_report_needs_a_finding(state):
+    with pytest.raises(ValueError):
+        orchestrator.approve_report(state, state.report_draft, state.report_draft, keep=[], charts={})

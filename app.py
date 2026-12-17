@@ -36,7 +36,7 @@ import orchestrator
 from core import cleaning
 from core.formatting import format_value
 from core.llm import LLM, LLMError
-from dashboard.charts import build_figure, chart_rows
+from dashboard.charts import build_figure, chart_rows, unit_for
 from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
@@ -599,20 +599,10 @@ def show_kpis(kpis) -> None:
                    delta=None if k.pct_change is None else f"{k.pct_change:+.2f}%")
 
 
-def chart_unit(spec, result) -> str:
-    """The unit for a chart's value labels: % for pct columns, otherwise the metric's unit."""
-    if any("pct" in c for c in spec.y):
-        return "percent"
-    if any(c in ("row_count", "rows_a", "rows_b") for c in spec.y):
-        return "count"
-    metric = ss.state.context.metric(result.args.get("metric") or result.args.get("total_metric") or "")
-    return metric.unit if metric else ""
-
-
 def show_chart(spec, results, key: str) -> None:
     """Draw a checked ChartSpec from its tool result (a table if it is a table spec)."""
     result = results[spec.source]
-    fig = build_figure(spec, result, chart_unit(spec, result))
+    fig = build_figure(spec, result, unit_for(spec, result, ss.state.context))
     if fig is None:
         st.caption(spec.title)
         st.dataframe(pd.DataFrame(chart_rows(spec, result)), hide_index=True, width="stretch")

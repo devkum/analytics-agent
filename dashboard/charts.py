@@ -25,6 +25,7 @@ point shows its exact value.
 import plotly.graph_objects as go
 
 from core.formatting import format_value
+from schemas.context import DatasetContext
 from schemas.report import ChartSpec
 from tools.base import ToolResult
 
@@ -94,6 +95,16 @@ def chart_rows(spec: ChartSpec, result: ToolResult) -> list[dict]:
     return rows
 
 
+def unit_for(spec: ChartSpec, result: ToolResult, context: DatasetContext | None = None) -> str:
+    """The unit for a chart's value labels: % for pct columns, count for row counts, otherwise the metric's unit."""
+    if any("pct" in c for c in spec.y):
+        return "percent"
+    if any(c in ("row_count", "rows_a", "rows_b") for c in spec.y):
+        return "count"
+    metric = context.metric(result.args.get("metric") or result.args.get("total_metric") or "") if context else None
+    return metric.unit if metric else ""
+
+
 # ---------------------------------------------------------------------------
 # Drawing
 # ---------------------------------------------------------------------------
@@ -157,6 +168,8 @@ def build_figure(spec: ChartSpec, result: ToolResult, unit: str = "") -> go.Figu
     fig = go.Figure()
     for col, colour in zip(spec.y, (BLUE, ORANGE)):
         y = [r.get(col) for r in rows]
+        if len(spec.y) == 1 and "change" in col:   # a change: rises blue, falls red, like the waterfall
+            colour = [RED if is_number(v) and v < 0 else BLUE for v in y]
         fig.add_bar(x=x, y=y, name=series_name(col, result), marker_color=colour,
                     text=[label(v) for v in y] if len(spec.y) == 1 else None, textposition="outside",
                     hovertemplate=f"{series_name(col, result)}<br>%{{x}}: %{{y:,.2f}}<extra></extra>")
