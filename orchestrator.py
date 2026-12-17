@@ -21,6 +21,10 @@ Day 3 stages:
      -- checkpoint 3: you edit the plan, then approve_plan()
   6. run_analysis       the agent loop: Claude picks tools, code runs them,
                         findings come back with every number checked
+
+Day 4 stages:
+  7. propose_charts     Claude picks a chart per finding, code checks and draws it;
+                        code also works out the KPI cards
 """
 
 import shutil
@@ -28,16 +32,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import config
-from agents import analytics_agent
+from agents import analytics_agent, viz_agent
 from agents.quality_agent import explain_issues
 from agents.semantic_agent import propose_context
 from agents.transform_agent import propose_cleaning
 from core import cleaning, database, dq_checks, ingestion
 from core.logger import RunLogger
 from core.semantic_checks import check_context
+from dashboard.kpis import KPI, kpi_cards
 from schemas.analysis import AnalysisPlan
 from schemas.context import ContextCheck, DatasetContext, TableProfile
 from schemas.quality import CleaningStep, DQReport, SkippedIssue
+from schemas.report import ChartSpec
 
 
 @dataclass
@@ -59,6 +65,8 @@ class RunState:
     plan: AnalysisPlan | None = None
     plan_approved: bool = False
     analysis: analytics_agent.AgentRun | None = None
+    charts: dict[int, ChartSpec] = field(default_factory=dict)   # finding number -> its chart
+    kpis: list[KPI] = field(default_factory=list)
 
     @property
     def run_id(self) -> str:
@@ -156,6 +164,7 @@ def propose_plan(state: RunState, llm, question: str, model: str, feedback: str 
     state.plan = analytics_agent.propose_plan(question, state.context, llm, model, state.db_path, feedback, state.logger)
     state.plan_approved = False
     state.analysis = None
+    state.charts = {}
 
 
 def approve_plan(state: RunState, proposed: AnalysisPlan, approved: AnalysisPlan, auto: bool = False) -> None:
@@ -178,3 +187,16 @@ def run_analysis(state: RunState, llm, model: str, on_event=None) -> analytics_a
         state.question, state.plan, state.context, llm, model, state.db_path, state.logger, on_event,
     )
     return state.analysis
+
+
+# ---------------------------------------------------------------------------
+# Day 4: charts and the report
+# ---------------------------------------------------------------------------
+
+def propose_charts(state: RunState, llm) -> None:
+    """Stage 7: a checked chart per finding (one Haiku call) and the KPI cards (code only)."""
+    state.kpis = kpi_cards(state.context, state.db_path, state.logger)
+    run = state.analysis
+    state.charts = {}
+    if run is not None and run.result is not None:
+        state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger)

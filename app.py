@@ -34,7 +34,9 @@ from pydantic import ValidationError
 import config
 import orchestrator
 from core import cleaning
+from core.formatting import format_value
 from core.llm import LLM, LLMError
+from dashboard.charts import build_figure, chart_rows
 from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
@@ -564,6 +566,12 @@ def stage_plan() -> None:
                     line = f"{info['call_id']}: {info['name']}({json.dumps(info['args'])})"
                     st.write(("✗ " + line + f" → {info['error']}") if info["error"] else ("✓ " + line))
             run = orchestrator.run_analysis(ss.state, get_llm(), analysis_model(), on_event=show)
+            if run.result is not None:
+                st.write("Choosing a chart for each finding...")
+            try:
+                orchestrator.propose_charts(ss.state, get_llm())
+            except LLMError as e:
+                st.write(f"No charts: {e}")
             status.update(label=f"Finished: {run.message or run.stopped}", state="complete")
         ss.stage = "findings"
         st.rerun()
@@ -581,6 +589,38 @@ def stage_plan() -> None:
 CONFIDENCE = {"established": "Established", "likely": "Likely", "not_established": "Not established"}
 
 
+def show_kpis(kpis) -> None:
+    """The KPI row: each metric in the latest complete month, with the change from the month before."""
+    if not kpis:
+        return
+    st.caption(f"Key metrics, {kpis[0].period_b} vs {kpis[0].period_a} (computed by code from the semantic layer)")
+    for col, k in zip(st.columns(len(kpis)), kpis):
+        col.metric(k.metric, format_value(k.value_b, k.unit), help=k.description,
+                   delta=None if k.pct_change is None else f"{k.pct_change:+.2f}%")
+
+
+def chart_unit(spec, result) -> str:
+    """The unit for a chart's value labels: % for pct columns, otherwise the metric's unit."""
+    if any("pct" in c for c in spec.y):
+        return "percent"
+    if any(c in ("row_count", "rows_a", "rows_b") for c in spec.y):
+        return "count"
+    metric = ss.state.context.metric(result.args.get("metric") or result.args.get("total_metric") or "")
+    return metric.unit if metric else ""
+
+
+def show_chart(spec, results, key: str) -> None:
+    """Draw a checked ChartSpec from its tool result (a table if it is a table spec)."""
+    result = results[spec.source]
+    fig = build_figure(spec, result, chart_unit(spec, result))
+    if fig is None:
+        st.caption(spec.title)
+        st.dataframe(pd.DataFrame(chart_rows(spec, result)), hide_index=True, width="stretch")
+    else:
+        st.plotly_chart(fig, width="stretch", key=key)
+    st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}).")
+
+
 def stage_findings() -> None:
     run = ss.state.analysis
     st.title("8. Findings")
@@ -591,6 +631,8 @@ def stage_findings() -> None:
     c1.metric("Tool calls", f"{len(run.tool_calls)} / {config.MAX_TOOL_CALLS}")
     c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")
     c3.metric("Model", run.model)
+
+    show_kpis(ss.state.kpis)
 
     if run.result is None:
         st.warning(f"No findings were handed in. {run.message}")
@@ -612,6 +654,8 @@ def stage_findings() -> None:
                 for i in run.provenance:
                     if i.finding == n:
                         (st.error if i.severity == "error" else st.warning)(i.problem)
+                if n in ss.state.charts:
+                    show_chart(ss.state.charts[n], run.results_by_id, key=f"chart_{n}")
         for title, items in [("Caveats", run.result.caveats), ("What the data can't tell us", run.result.not_established),
                              ("Worth investigating next", run.result.next_questions)]:
             if items:
