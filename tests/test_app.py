@@ -43,6 +43,8 @@ def submit_from_result(messages):
 
 CHARTS = {"charts": [{"finding": 1, "chart_type": "bar", "source": "t1", "x": "period", "y": ["value"],
                        "title": "Revenue fell in November"}]}
+REPORT = {"title": "Revenue fell in November", "executive_summary": "Revenue changed by {n1} in November.",
+          "recommendations": ["Find out which cities fell."]}
 AGENT_TURNS = [[text("Sizing the change."), tool("compare_periods", COMPARE)], submit_from_result]
 
 
@@ -59,6 +61,7 @@ def app(tmp_path, monkeypatch):
         CLEANING,
         PLAN,
         CHARTS,
+        REPORT,
     ], turns=AGENT_TURNS)
     at.run()
     return at
@@ -147,3 +150,28 @@ def test_question_plan_and_findings(app):
     assert [m.label for m in at.metric][3:6] == ["revenue", "order_count", "avg_order_value"]
     assert at.session_state["state"].charts[1].title == "Revenue fell in November"
     assert any("Drawn by code from tool call t1" in c.value for c in at.caption)
+
+
+def test_report_checkpoint(app):
+    at = app
+    for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
+                  "Apply the approved steps", "Continue: ask a question", "Propose an analysis plan",
+                  "Approve plan and run the analysis", "Continue: draft the report"]:
+        click(at, label)
+    assert "Checkpoint 4" in at.title[0].value
+    state = at.session_state["state"]
+    pct = state.report_numbers[0].display
+    assert any(f"Revenue changed by {pct} in November." in m.value for m in at.markdown)  # placeholder filled
+    assert any("every number is a placeholder" in s.value for s in at.success)
+    assert at.selectbox(key=f"chartpick_1_{at.session_state['version']}").value.startswith("Claude's pick")
+
+    # The reviewer types a number by hand: code flags it, but the reviewer can still approve.
+    summary = next(t for t in at.text_area if t.label == "Executive summary")
+    summary.input("Revenue changed by {n1}, about 5 million.")
+    at.run()
+    assert any("'5 million'" in w.value for w in at.warning)
+
+    click(at, "Approve and build the report")
+    assert state.report_path is not None and state.report_path.exists()
+    assert "about 5 million" in state.report_path.read_text(encoding="utf-8")
+    assert any(b.label == "Download the report (HTML)" for b in at.get("download_button"))
