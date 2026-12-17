@@ -12,6 +12,11 @@ It does everything run_day3.py does, then:
   -- checkpoint 4, auto-approved: every finding kept, Claude's charts used
   9. builds runs/<run_id>/report.html: open it in a browser, Ctrl+P saves a PDF
 
+Day 5 additions: if the agent runs out of tool calls with items unanswered, it
+continues once automatically (like clicking Continue in the app); the report
+also comes as runs/<run_id>/report.pptx; and runs/<run_id>/dashboard.html is
+the interactive dashboard (code only, free).
+
 Use the web app (streamlit run app.py) to review and edit at the checkpoints.
 Needs an API key in .env. Two more Haiku calls than Day 3: well under a cent.
 """
@@ -70,7 +75,12 @@ def main() -> None:
             print(f"  {info['call_id']}: {info['name']}({json.dumps(info['args'])})  {mark}")
 
     run = orchestrator.run_analysis(state, llm, model, on_event=show)
-    print(f"\nEnded: {run.stopped}. {run.message}")
+    print(f"\nEnded: {run.stopped}. {run.message}  ({len(run.tool_calls)} of {run.cap} tool calls)")
+    if run.can_continue and run.stopped != "budget":
+        print("Still unanswered:", *run.unanswered, sep="\n  - ")
+        print(f"Continuing with {config.CONTINUE_TOOL_CALLS} more tool calls...")
+        orchestrator.continue_analysis(state, llm, on_event=show)
+        print(f"Ended: {run.stopped}. {run.message}")
     if run.result is None:
         print("No findings, so no report.")
         return
@@ -104,7 +114,10 @@ def main() -> None:
     for stage, cost in llm.cost_by_stage.items():
         print(f"  {stage:<22} ${cost:.4f}")
     print(f"  {'total':<22} ${llm.total_cost_usd:.4f} of a ${llm.budget_usd:.2f} budget ({llm.calls} calls)")
-    print(f"\nReport:  {path.relative_to(config.PROJECT_ROOT)}   (open it in your browser)")
+    dashboard = orchestrator.export_dashboard(state)
+    print(f"\nReport:     {path.relative_to(config.PROJECT_ROOT)}   (open it in your browser)")
+    print(f"Slides:     {state.slides_path.relative_to(config.PROJECT_ROOT)}   (PowerPoint, Google Slides or Keynote)")
+    print(f"Dashboard:  {dashboard.relative_to(config.PROJECT_ROOT)}   (filters, no AI)")
     print(f"Run log: {state.logger.path.relative_to(config.PROJECT_ROOT)}")
 
 
