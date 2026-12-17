@@ -141,6 +141,11 @@ def revert_step(state: RunState, step_id: str) -> None:
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
 
 
+def reapply_step(state: RunState, step_id: str) -> None:
+    state.clean_summary = cleaning.reapply(state.steps, step_id, state.db_path, state.logger)
+    state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+
+
 # ---------------------------------------------------------------------------
 # Day 3: the analysis
 # ---------------------------------------------------------------------------

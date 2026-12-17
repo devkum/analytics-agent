@@ -310,10 +310,23 @@ def stage_cleaning() -> None:
         "are never changed: approved steps build new clean_ tables. Edit the SQL if you like; your version "
         "goes through the same SQL guard. Rows changed is measured by code, as if the step ran alone on the raw table."
     )
+    ok_key = lambda step: f"ok_{step.step_id}_{v}"
+    usable = [s for s in ss.state.steps if not s.error]
+
+    def set_all(value: bool) -> None:
+        for s in usable:
+            ss[ok_key(s)] = value
+
+    b1, b2, _ = st.columns([1, 1, 3])
+    b1.button("Approve all steps", on_click=set_all, args=(True,), disabled=not usable)
+    b2.button("Clear all", on_click=set_all, args=(False,), disabled=not usable)
+
     for step in ss.state.steps:
         with st.container(border=True):
-            st.markdown(f"**{step.step_id}. {step.title}**  ·  table `{step.table}`  ·  fixes issues "
-                        f"{', '.join(map(str, step.fixes_issues)) or '-'}")
+            head, switch = st.columns([4, 1])
+            head.markdown(f"**{step.step_id}. {step.title}**  ·  table `{step.table}`  ·  fixes issues "
+                          f"{', '.join(map(str, step.fixes_issues)) or '-'}")
+            switch.toggle("Approve this step", key=ok_key(step), disabled=bool(step.error))
             st.caption(step.why)
             sql = st.text_area("SQL", step.sql, key=f"sql_{step.step_id}_{v}", height=80)
             if sql.strip() != step.sql:
@@ -324,16 +337,21 @@ def stage_cleaning() -> None:
                 st.caption(f"Changes {step.rows_changed:,} of {step.rows_before:,} rows "
                            f"({step.rows_before - step.rows_after:,} removed)."
                            + ("  ·  You edited this step." if step.status == "edited" else ""))
-            st.checkbox("Approve this step", key=f"ok_{step.step_id}_{v}", disabled=bool(step.error))
 
     if ss.state.not_fixed:
         st.subheader("Left alone on purpose")
         for n in ss.state.not_fixed:
             st.write(f"Issue {n.issue_number}: {n.reason}")
 
+    approved = {s.step_id for s in usable if ss.get(ok_key(s))}
+    skipped = [s.step_id for s in ss.state.steps if s.step_id not in approved]
+    st.write(f"**{len(approved)} of {len(ss.state.steps)} steps approved.**")
+    if skipped:
+        st.info(f"Steps {', '.join(skipped)} will be skipped. You can still apply them on the next screen, "
+                "or come back here.")
     if st.button("Apply the approved steps", type="primary"):
         for step in ss.state.steps:
-            if ss.get(f"ok_{step.step_id}_{v}") and not step.error:
+            if step.step_id in approved:
                 step.status = "edited" if step.sql != step.original_sql else "approved"
             else:
                 step.status = "rejected"
@@ -368,6 +386,15 @@ def example_args(name: str, ctx: DatasetContext) -> dict:
     }[name]
 
 
+def back_to_cleaning() -> None:
+    """Return to checkpoint 2 with each step's switch set the way you left it."""
+    for step in ss.state.steps:
+        ss[f"ok_{step.step_id}_{ss.version}"] = step.accepted
+    ss.state.plan, ss.state.plan_approved, ss.state.analysis = None, False, None  # now out of date
+    ss.stage = "cleaning"
+    st.rerun()
+
+
 def stage_done() -> None:
     state = ss.state
     st.title("5. Clean data ready")
@@ -393,6 +420,13 @@ def stage_done() -> None:
         else:
             cols[0].markdown(f"~~{step.step_id}. {step.title}~~ ({step.status})"
                              + (f" · error: {step.error}" if step.error and step.accepted else ""))
+            if not step.error and cols[1].button("Apply", key=f"reapply_{step.step_id}"):
+                with st.spinner("Rebuilding with this step..."):
+                    orchestrator.reapply_step(state, step.step_id)
+                st.rerun()
+    if st.button("Back to checkpoint 2", help="Change your approvals or edit the SQL again. Nothing is "
+                 "lost: your current choices are filled in."):
+        back_to_cleaning()
 
     if state.after_report.issues:
         with st.expander(f"Issues still in the clean data ({len(state.after_report.issues)})"):
