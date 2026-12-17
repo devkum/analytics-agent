@@ -28,7 +28,7 @@ Day 4 stages:
   8. draft_report       Claude writes the title, summary and recommendations with
                         {n1} placeholders; code fills and checks the numbers
      -- checkpoint 4: you drop findings, pick charts, edit the words, then
-        approve_report() builds the HTML report
+        approve_report() builds the HTML report and (Day 5) a PowerPoint deck
 """
 
 import shutil
@@ -49,6 +49,7 @@ from schemas.analysis import AnalysisPlan
 from schemas.context import ContextCheck, DatasetContext, TableProfile
 from schemas.quality import CleaningStep, DQReport, SkippedIssue
 from reports.builder import build_report
+from reports.slides import build_slides
 from schemas.report import ChartSpec, ReportDraft
 
 
@@ -78,6 +79,7 @@ class RunState:
     report_draft: ReportDraft | None = None
     report_problems: list[str] = field(default_factory=list)
     report_path: Path | None = None
+    slides_path: Path | None = None                               # Day 5: the PowerPoint version
 
     @property
     def run_id(self) -> str:
@@ -249,5 +251,7 @@ def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft
     state.report_draft, state.report_problems = approved, problems
     state.report_path = build_report(state, approved, state.report_numbers, keep, chosen,
                                      approved_by="auto-approval" if auto else "the reviewer", cost_usd=cost_usd)
-    state.logger.log("report_built", path=str(state.report_path), findings=len(keep))
+    state.slides_path = build_slides(state, approved, state.report_numbers, keep, chosen,
+                                     approved_by="auto-approval" if auto else "the reviewer")
+    state.logger.log("report_built", path=str(state.report_path), slides=str(state.slides_path), findings=len(keep))
     return state.report_path
