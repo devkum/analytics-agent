@@ -125,11 +125,16 @@ def test_question_plan_and_findings(app):
     # The question box grows to fit, and the analyst can add their own instructions.
     box = lambda label: next(t for t in at.text_area if t.label == label)
     assert box("The question, as Claude understood it").value == PLAN["question"]
-    box("Anything else you want the analysis to look at").input("Also compare delivery partners.")
+    box("Add your own instruction").input("Also compare delivery partners.")
+    click(at, "Add to plan")
+    assert any("Also compare delivery partners." in m.value for m in at.markdown)
+    assert box("Add your own instruction").value == ""  # emptied, ready for the next one
+    box("Add your own instruction").input("Compare new and returning customers.")  # typed, never "added"
     at.run()
     click(at, "Approve plan and run the analysis")
     assert at.title[0].value == "8. Findings"
-    assert at.session_state["state"].plan.analyst_notes == "Also compare delivery partners."
+    assert at.session_state["state"].plan.analyst_notes == (
+        "- Also compare delivery partners.\n- Compare new and returning customers.")
     run = at.session_state["state"].analysis
     assert run.stopped == "submitted" and run.provenance == []
     assert run.model == "claude-sonnet-5-5"           # the sidebar switch reached the agent

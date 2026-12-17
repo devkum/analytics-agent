@@ -41,6 +41,9 @@ from schemas.context import DatasetContext
 from tools.registry import TOOLS, run_tool
 
 st.set_page_config(page_title="Analytics Agent", layout="wide")
+# Hide Streamlit's "Press Ctrl+Enter to apply" hint under text boxes. Typed text is
+# kept anyway as soon as you click anywhere else, including any button.
+st.markdown("<style>[data-testid='InputInstructions'] {display: none;}</style>", unsafe_allow_html=True)
 ss = st.session_state
 ss.setdefault("stage", "load")
 ss.setdefault("version", 0)  # bumped whenever Claude makes a new proposal, so the edit tables reset
@@ -522,18 +525,32 @@ def stage_plan() -> None:
         column_config={"step": st.column_config.TextColumn(width="large", required=True),
                        "tool": st.column_config.SelectboxColumn(options=[CLAUDE_DECIDES, *TOOLS], default=CLAUDE_DECIDES)},
     )
-    notes = st.text_area(
-        "Anything else you want the analysis to look at", key=f"notes_{v}", height=110,
-        placeholder="Your own hypotheses and business knowledge, in plain English. For example: check whether the "
-                    "drop is linked to delivery partner DP03, which changed its service in late October; compare "
-                    "new and returning customers. The agent treats these as instructions and reports on each one.",
-    )
+    st.subheader("Your own additions")
+    st.caption("Your hypotheses and business knowledge, in plain English, one at a time. The agent treats each "
+               "one as an instruction and reports on it.")
+    additions, draft_key = ss.setdefault(f"additions_{v}", []), f"add_{v}"
+
+    def add_to_plan() -> None:
+        if ss.get(draft_key, "").strip():
+            additions.append(ss[draft_key].strip())
+        ss[draft_key] = ""  # empty the box for the next one
+
+    for i, item in enumerate(additions):
+        row = st.columns([12, 1])
+        row[0].markdown(f"{i + 1}. {item}")
+        row[1].button("Remove", key=f"rm_{v}_{i}", on_click=additions.pop, args=(i,))
+    st.text_area("Add your own instruction", key=draft_key, height=80,
+                 placeholder="For example: check whether the drop is linked to delivery partner DP03, which "
+                             "changed its service in late October.")
+    st.button("Add to plan", on_click=add_to_plan)
+    # Text still in the box when you approve counts too, so nothing typed is ever lost.
+    notes = "\n".join(f"- {a}" for a in [*additions, ss.get(draft_key, "").strip()] if a)
     st.caption(f"Model: {ss.model_label}  ·  budget left: ${get_llm().remaining_usd:.2f}")
 
     if st.button("Approve plan and run the analysis", type="primary"):
         try:
             approved = AnalysisPlan(
-                question=restated.strip(), analyst_notes=notes.strip(),
+                question=restated.strip(), analyst_notes=notes,
                 steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                        for r in records(steps) if r.get("step")],
             )
@@ -569,7 +586,7 @@ def stage_findings() -> None:
     st.title("8. Findings")
     st.caption(f"Question: {run.question}")
     if run.plan.analyst_notes:
-        st.caption(f"Your instructions to the agent: {run.plan.analyst_notes}")
+        st.caption("Your instructions to the agent:  \n" + run.plan.analyst_notes.replace("\n", "  \n"))
     c1, c2, c3 = st.columns(3)
     c1.metric("Tool calls", f"{len(run.tool_calls)} / {config.MAX_TOOL_CALLS}")
     c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")
