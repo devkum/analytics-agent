@@ -41,7 +41,10 @@ from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import estimate_continue_cost
+from agents.helper_agent import ask_about_page
 from agents.metric_agent import VERDICTS, propose_metric
+from agents.quality_agent import context_summary
+from core.glossary import term
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
@@ -105,6 +108,75 @@ def show_check(check) -> None:
                 st.warning(w)
     if check.ok:
         st.success("Code checked every table, column, join, metric and date rule: no errors.")
+
+
+def ask_claude_box(checkpoint: str, page_text: str) -> None:
+    """
+    Day 5: a read-only "Ask Claude" box. Haiku answers from what is on this page and the
+    glossary; it can't change anything. Questions and answers stay on the page for this run.
+    """
+    history = ss.setdefault(f"qa_{checkpoint}", [])
+    with st.expander("Ask Claude about this page (read-only)", expanded=bool(history)):
+        st.caption("For clarifying questions, e.g. \"Is my metric additive?\". Claude answers on Haiku (well under a "
+                   "cent) from what is on this page. It never edits anything: you make every change yourself.")
+        for q, a in history:
+            st.markdown(f"**You:** {q}  \n**Claude:** {a}")
+        box = f"ask_{checkpoint}"
+
+        def ask() -> None:
+            question = ss.get(box, "").strip()
+            if not question:
+                return
+            try:
+                history.append((question, ask_about_page(question, checkpoint, page_text, get_llm(),
+                                                         ss.state.logger)))
+            except LLMError as e:
+                history.append((question, f"(No answer: {e})"))
+            ss[box] = ""
+
+        st.text_input("Your question", key=box)
+        st.button("Ask", key=f"askbtn_{checkpoint}", on_click=ask)
+
+
+def semantic_page_text() -> str:
+    ctx, check = ss.state.context, ss.state.context_check
+    return (context_summary(ctx) + "\n\nMetrics in full:\n"
+            + "\n".join(f"- {m.model_dump_json()}" for m in ctx.metrics)
+            + "\nJoins: " + "; ".join(f"{r.from_table}.{r.from_column} -> {r.to_table}.{r.to_column} "
+                                        f"(match rate {r.match_rate})" for r in ctx.relationships)
+            + "\nCode check errors: " + ("; ".join(check.errors) or "none")
+            + "\nCode check warnings: " + ("; ".join(check.warnings) or "none"))
+
+
+def cleaning_page_text() -> str:
+    state = ss.state
+    lines = [f"Quality score before cleaning: {state.dq_report.quality_score} / 100", "Issues found by code:"]
+    lines += [f"{n}. [{i.severity}] {i.description} Claude: {i.explanation}"
+              for n, i in enumerate(state.dq_report.issues, start=1)]
+    lines += ["Claude's proposed steps:"]
+    lines += [f"{s.step_id}. {s.title} on {s.table}: {s.sql} (fixes issues {s.fixes_issues}; changes "
+              f"{s.rows_changed} of {s.rows_before} rows){' ERROR: ' + s.error if s.error else ''}. Why: {s.why}"
+              for s in claude_steps()]
+    lines += [f"Left alone: issue {x.issue_number}: {x.reason}" for x in state.not_fixed]
+    return "\n".join(lines)
+
+
+def plan_page_text() -> str:
+    plan = ss.state.plan
+    return (f"Question: {plan.question}\nPlan steps:\n" + "\n".join(f"{n}. {s.step} (tool: {s.tool or 'Claude decides'})"
+            for n, s in enumerate(plan.steps, start=1))
+            + f"\nTools available: {', '.join(TOOLS)}\nAnalyst additions so far: "
+            + ("; ".join(ss.get(f"additions_{ss.version}", [])) or "none"))
+
+
+def report_page_text() -> str:
+    run, draft = ss.state.analysis, ss.state.report_draft
+    findings = "\n".join(f"{n}. {f.headline} ({f.confidence}). {f.detail}"
+                          for n, f in enumerate(run.result.findings, start=1))
+    return (f"Question: {run.question}\nAnswer: {run.result.answer}\nFindings:\n{findings}\n"
+            f"Report title: {fill(draft.title, ss.state.report_numbers)}\n"
+            f"Summary: {fill(draft.executive_summary, ss.state.report_numbers)}\n"
+            f"Caveats: {'; '.join(run.result.caveats) or 'none'}")
 
 
 STAGES = {
@@ -229,16 +301,19 @@ def stage_semantic() -> None:
 
     st.subheader("Tables")
     tables = st.data_editor(pd.DataFrame([t.model_dump() for t in ctx.tables]), key=f"tables_{v}",
-                            disabled=["table"], hide_index=True, width="stretch")
+                            disabled=["table"], hide_index=True, width="stretch",
+                            column_config={"grain": st.column_config.TextColumn(help=term("grain")),
+                                           "time_column": st.column_config.TextColumn(help=term("time_column"))})
 
     st.subheader("Metrics")
     st.caption("expression and filter are SQL. Example: expression SUM(amount), filter status = 'delivered'.")
     metrics = st.data_editor(
         pd.DataFrame([m.model_dump() for m in ctx.metrics]), key=f"metrics_{v}", num_rows="dynamic",
         hide_index=True, width="stretch",
-        column_config={"additive": st.column_config.CheckboxColumn(
-            help="Do the values for each segment add up to the total? Revenue: yes (city A + city B = total). "
-                 "Distinct customers, averages and ratios: no.")},
+        column_config={"additive": st.column_config.CheckboxColumn(help=term("additive")),
+                       "expression": st.column_config.TextColumn(help=term("expression")),
+                       "filter": st.column_config.TextColumn(help=term("filter")),
+                       "unit": st.column_config.TextColumn(help=term("unit"))},
     )
 
     metric_box = st.container()   # Day 5: "add or edit a metric in plain English" goes here (filled below)
@@ -246,17 +321,18 @@ def stage_semantic() -> None:
     st.subheader("Joins")
     st.caption("match_rate is measured by code: the share of rows whose key finds a partner.")
     joins = st.data_editor(pd.DataFrame([r.model_dump() for r in ctx.relationships]), key=f"joins_{v}",
-                           num_rows="dynamic", disabled=["match_rate"], hide_index=True, width="stretch")
+                           num_rows="dynamic", disabled=["match_rate"], hide_index=True, width="stretch",
+                           column_config={"match_rate": st.column_config.NumberColumn(help=term("match_rate"))})
 
     st.subheader("Columns")
     columns = st.data_editor(
         pd.DataFrame([c.model_dump() for c in ctx.columns]), key=f"columns_{v}", disabled=["table", "column"],
         hide_index=True, width="stretch",
         column_config={"role": st.column_config.SelectboxColumn(
-            options=["id", "timestamp", "measure", "dimension", "status", "text"], required=True)},
+            options=["id", "timestamp", "measure", "dimension", "status", "text"], required=True, help=term("role"))},
     )
 
-    st.subheader("Date rules")
+    st.subheader("Date rules", help=term("date_rule"))
     st.caption("later_column must never be before earlier_column. The quality checks test these.")
     rules_df = pd.DataFrame([r.model_dump() for r in ctx.date_rules]) if ctx.date_rules else pd.DataFrame(
         columns=["earlier_table", "earlier_column", "later_table", "later_column", "join_column"])
@@ -299,6 +375,8 @@ def stage_semantic() -> None:
             ss.version += 1
             ss.stage = "cleaning"
             st.rerun()
+
+    ask_claude_box("Checkpoint 1: the semantic layer", semantic_page_text())
 
     with st.expander("Not happy? Ask Claude for a new proposal with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. revenue should exclude returned orders",
@@ -381,7 +459,7 @@ def issues_frame(report) -> pd.DataFrame:
 def stage_cleaning() -> None:
     st.title("4. Checkpoint 2: approve the cleaning")
     report, v = ss.state.dq_report, ss.version
-    st.metric("Quality score before cleaning", f"{report.quality_score} / 100")
+    st.metric("Quality score before cleaning", f"{report.quality_score} / 100", help=term("quality_score"))
     st.subheader(f"Issues found ({len(report.issues)})")
     st.dataframe(issues_frame(report), hide_index=True, width="stretch")
 
@@ -433,6 +511,8 @@ def stage_cleaning() -> None:
     if skipped:
         st.info(f"Steps {', '.join(skipped)} will be skipped. You can still apply them on the next screen, "
                 "or come back here.")
+    ask_claude_box("Checkpoint 2: the cleaning", cleaning_page_text())
+
     broken = [u.step_id for u in user_steps if u.error]
     if broken:
         st.warning(f"Your action(s) {', '.join(broken)} have an error and will be skipped until you fix them.")
@@ -476,7 +556,8 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
                 left.caption(f"Claude's step {covered[n]} below already proposes a fix. Leave this as is unless "
                              "you want something different.")
             action = right.selectbox("Action", options, format_func=lambda a, i=issue: label_for(i, a),
-                                     index=options.index(saved.get("action", "leave")), key=f"act_{n}_{v}")
+                                     index=options.index(saved.get("action", "leave")), key=f"act_{n}_{v}",
+                                     help="Exclude drops the rows. " + term("flag"))
             if action == "leave":
                 continue
             value = sql = None
@@ -664,7 +745,7 @@ def stage_plan() -> None:
              "tool result it came from.")
     st.caption(f"Step cap: about {config.TOOL_CALLS_PER_ITEM} tool calls per step and per instruction of yours, plus "
                f"{config.TOOL_CALLS_SPARE} spare, at most {config.MAX_TOOL_CALLS}. If it runs out, you can continue "
-               "from the findings page.")
+               "from the findings page.", help=term("step_cap"))
     plan, v = ss.state.plan, ss.version
     # A text area grows downwards instead of scrolling sideways; size it to fit the text.
     restated = st.text_area("The question, as Claude understood it", plan.question, key=f"pq_{v}",
@@ -724,6 +805,8 @@ def stage_plan() -> None:
             status.update(label=f"Finished: {run.message or run.stopped}", state="complete")
         ss.stage = "findings"
         st.rerun()
+
+    ask_claude_box("Checkpoint 3: the analysis plan", plan_page_text())
 
     with st.expander("Not happy? Ask Claude for a new plan with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. also look at delivery partners", key=f"pfb_{v}")
@@ -805,7 +888,7 @@ def stage_findings() -> None:
         st.write(run.result.answer)
         for n, f in enumerate(run.result.findings, start=1):
             with st.container(border=True):
-                st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
+                st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
                 st.write(f.detail)
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
                 # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
@@ -941,7 +1024,7 @@ def stage_report() -> None:
     for n, f in enumerate(run.result.findings, start=1):
         with st.container(border=True):
             head, switch = st.columns([4, 1])
-            head.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
+            head.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
             if switch.toggle("Include", value=n in state.report_keep, key=f"keep_{n}_{v}"):
                 keep.append(n)
             options = chart_options(n)
@@ -950,7 +1033,7 @@ def stage_report() -> None:
             if charts[n] is not None:
                 show_chart(charts[n], run.results_by_id, key=f"rchart_{n}_{v}")
 
-    st.subheader("The words")
+    st.subheader("The words", help=term("placeholder"))
     draft = state.report_draft
     title = st.text_input("Title", draft.title, key=f"rtitle_{v}")
     summary = st.text_area("Executive summary", draft.executive_summary, key=f"rsum_{v}",
@@ -1001,6 +1084,8 @@ def stage_report() -> None:
                                mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
                                help="A title slide, a summary slide, then one slide per finding with its chart, "
                                     "table and takeaway. The charts are real PowerPoint charts you can restyle.")
+
+    ask_claude_box("Checkpoint 4: the report", report_page_text())
 
     with st.expander("Not happy? Ask Claude for a new draft with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. lead with the delivery problem; shorter summary",
