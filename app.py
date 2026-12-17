@@ -41,6 +41,7 @@ from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import estimate_continue_cost
+from agents.metric_agent import VERDICTS, propose_metric
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
@@ -240,6 +241,8 @@ def stage_semantic() -> None:
                  "Distinct customers, averages and ratios: no.")},
     )
 
+    metric_box = st.container()   # Day 5: "add or edit a metric in plain English" goes here (filled below)
+
     st.subheader("Joins")
     st.caption("match_rate is measured by code: the share of rows whose key finds a partner.")
     joins = st.data_editor(pd.DataFrame([r.model_dump() for r in ctx.relationships]), key=f"joins_{v}",
@@ -270,6 +273,9 @@ def stage_semantic() -> None:
                      f"First: {e.errors()[0]['loc']} {e.errors()[0]['msg']}")
             return None
 
+    with metric_box:
+        metric_helper(edited_context, v)
+
     c1, c2 = st.columns(2)
     if c1.button("Check my edits"):
         edited = edited_context()
@@ -299,6 +305,66 @@ def stage_semantic() -> None:
                                 key=f"feedback_{v}")
         if st.button("Ask again") and feedback.strip():
             ask_for_semantics(feedback)
+
+
+NEW_METRIC = "A new metric"
+
+
+def metric_helper(edited_context, v: int) -> None:
+    """
+    Day 5: describe a metric in plain English; Claude (Haiku) proposes the definition,
+    code checks it and computes a sample value, and you decide whether to add it.
+    """
+    with st.expander("Add or edit a metric in plain English", expanded="metric_check" in ss):
+        names = [m.name for m in ss.state.context.metrics]
+        target = st.selectbox("Which metric", [NEW_METRIC, *names], key=f"mt_target_{v}")
+        request = st.text_area(
+            "Describe it", key=f"mt_req_{v}", height=80,
+            placeholder="e.g. repeat purchase rate: share of customers with 2 or more orders in the month"
+            if target == NEW_METRIC else "e.g. count cancelled orders too")
+        if st.button("Ask Claude to define it") and request.strip():
+            existing = None if target == NEW_METRIC else ss.state.context.metric(target)
+            base = edited_context() or ss.state.context
+            with st.spinner("Claude is reading the columns; code will check the definition..."):
+                try:
+                    ss.metric_check = (target, propose_metric(request.strip(), base, ss.state.profiles, get_llm(),
+                                                              ss.state.db_path, existing, ss.state.logger))
+                except LLMError as e:
+                    st.error(str(e))
+        if "metric_check" not in ss:
+            return
+        target, check = ss.metric_check
+        p = check.proposal
+        (st.error if p.verdict == "not_possible" else st.warning if p.verdict != "feasible" else st.success)(
+            f"**{VERDICTS[p.verdict]}.** {p.explanation}")
+        if p.metric is not None:
+            m = p.metric
+            st.dataframe(pd.DataFrame([m.model_dump()]), hide_index=True, width="stretch")
+            for e in check.errors:
+                st.error(e)
+            for w in check.warnings:
+                st.warning(w)
+            if check.sample:
+                st.caption("Sample value, computed by code: " + "  ·  ".join(
+                    f"{period}: {format_value(value, m.unit)}" for period, value in check.sample)
+                    + ". Does that look sane?")
+        a, b = st.columns(2)
+        label = "Add to metrics" if target == NEW_METRIC else f"Replace {target} with this"
+        if p.metric is not None and a.button(label, type="primary", disabled=not check.usable,
+                                             help=None if check.usable else "Fix the errors first (or discard)."):
+            edited = edited_context()
+            if edited:
+                edited.metrics = [x for x in edited.metrics if x.name != (None if target == NEW_METRIC else target)]
+                edited.metrics.append(p.metric)
+                orchestrator.recheck_semantics(ss.state, edited)
+                ss.state.logger.log("metric_added", metric=p.metric.model_dump(),
+                                    replaced=None if target == NEW_METRIC else target)
+                del ss["metric_check"]
+                ss.version += 1   # the tables above reload with the new metric in them
+                st.rerun()
+        if b.button("Discard"):
+            del ss["metric_check"]
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------

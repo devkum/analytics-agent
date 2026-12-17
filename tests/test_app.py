@@ -192,3 +192,27 @@ def test_report_checkpoint(app):
     assert state.report_path is not None and state.report_path.exists()
     assert "about 5 million" in state.report_path.read_text(encoding="utf-8")
     assert any(b.label == "Download the report (HTML)" for b in at.get("download_button"))
+
+
+def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
+    """Day 5: describe a metric, Claude defines it, code checks it, you add it to the metrics table."""
+    raw = tmp_path / "raw"
+    generate(raw)
+    monkeypatch.setattr(config, "RAW_DATA_DIR", raw)
+    monkeypatch.setattr(config, "RUNS_DIR", tmp_path / "runs")
+    at = AppTest.from_file("../app.py", default_timeout=120)
+    metric = {"name": "cancelled_orders", "description": "Orders that were cancelled", "table": "orders",
+              "expression": "COUNT(*)", "filter": "status = 'cancelled'", "unit": "count", "additive": True}
+    at.session_state["test_llm"] = FakeLLM(answers=[
+        ECOMMERCE_CONTEXT, {"verdict": "feasible", "explanation": "Uses the status column.", "metric": metric}])
+    at.run()
+    click(at, "Use the demo e-commerce data")
+    click(at, "Ask Claude to propose the semantic layer")
+    next(t for t in at.text_area if t.label == "Describe it").input("number of cancelled orders")
+    click(at, "Ask Claude to define it")
+    assert any("Feasible." in s.value for s in at.success)
+    assert any("Sample value, computed by code" in c.value for c in at.caption)
+    click(at, "Add to metrics")
+    names = [m.name for m in at.session_state["state"].context.metrics]
+    assert names[-1] == "cancelled_orders"
+    assert at.session_state["state"].context_check.ok                 # the semantic checks ran again
