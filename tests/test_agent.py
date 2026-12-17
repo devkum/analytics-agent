@@ -164,3 +164,40 @@ def test_claude_cannot_fill_the_analyst_box(tiny_db, tiny_context):
     llm = FakeLLM(answers=[{**PLAN.model_dump(), "analyst_notes": "I, Claude, wrote this."}])
     plan = propose_plan("Why?", tiny_context, llm, "claude-haiku-5-5", tiny_db)
     assert plan.analyst_notes == ""
+
+
+def test_step_cap_scales_with_the_plan():
+    """Day 5: about 2 calls per plan step and per analyst instruction, plus 3 spare, within 6..30."""
+    from agents.analytics_agent import step_cap
+    assert step_cap(PLAN) == 7                                            # 2 steps -> 2x2+3
+    notes = "\n".join(f"- instruction {i}" for i in range(3))
+    assert step_cap(PLAN.model_copy(update={"analyst_notes": notes})) == 13   # 5 items -> 2x5+3
+    big = PLAN.model_copy(update={"steps": PLAN.steps * 20})
+    assert step_cap(big) == config.MAX_TOOL_CALLS                         # the hard ceiling
+
+
+def test_continue_resumes_the_same_conversation(tiny_db, tiny_context, monkeypatch):
+    """Day 5: the cap is hit with a step unanswered; Continue adds calls and keeps t1."""
+    from agents.analytics_agent import continue_analysis, estimate_continue_cost
+    monkeypatch.setattr(config, "MIN_TOOL_CALLS", 1)
+    monkeypatch.setattr(config, "TOOL_CALLS_PER_ITEM", 0)
+    monkeypatch.setattr(config, "TOOL_CALLS_SPARE", 1)                    # cap = 1 tool call
+    first = findings([{"value": 50, "label": "revenue change %", "evidence": "t1"}])
+    first["unanswered"] = ["Split it by city"]
+    llm = FakeLLM(turns=[
+        [tool("compare_periods", COMPARE)],
+        [tool(SUBMIT, first)],
+        [tool("breakdown_by", BY_CITY)],                                  # after Continue
+        [tool(SUBMIT, findings(GOOD))],
+    ], cost_per_call=0.01)
+    run = run_analysis("Why?", PLAN, tiny_context, llm, "claude-haiku-5-5", tiny_db)
+    assert run.cap == 1 and run.unanswered == ["Split it by city"] and run.can_continue
+    assert estimate_continue_cost(run, 6) == pytest.approx(0.02 * 7)      # $0.02 so far for 1 call
+
+    continue_analysis(run, 6, tiny_context, llm, tiny_db)
+    assert run.cap == 7 and run.stopped == "submitted" and not run.unanswered
+    assert [c.call_id for c in run.tool_calls] == ["t1", "t2"]            # numbering carries on
+    resumed = llm.chat_requests[2]["messages"][-1]["content"]
+    assert resumed[0]["type"] == "tool_result" and resumed[0]["content"] == "Findings received."
+    assert "Split it by city" in resumed[-1]["text"]
+    assert run.provenance == [] and len(run.result.findings[0].numbers) == 3

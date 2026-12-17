@@ -59,6 +59,10 @@ class AnalysisResult(BaseModel):
         "Parts of the question the data cannot answer, and why. Say 'I don't know' here rather than guess."
     ))
     next_questions: list[str] = Field(description="Up to three follow-up questions worth investigating.")
+    unanswered: list[str] = Field(default_factory=list, description=(
+        "Plan steps or analyst instructions you did not get to, for example because you ran out of tool calls. "
+        "Copy their wording. Leave empty if you covered everything."
+    ))
 
 
 class ProvenanceIssue(BaseModel):

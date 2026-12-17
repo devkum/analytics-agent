@@ -98,8 +98,16 @@ MODEL_CHOICES = {
 RUN_BUDGET_USD = 1.00
 BUDGET_WARN_SHARE = 0.8
 
-# Step cap: the most tool calls the agent may make for one question.
-MAX_TOOL_CALLS = 10
+# Step cap (Day 5): scales with the approved plan, so a bigger plan gets a bigger allowance.
+#   cap = TOOL_CALLS_PER_ITEM x (plan steps + your own instructions) + TOOL_CALLS_SPARE,
+#   never below MIN_TOOL_CALLS and never above MAX_TOOL_CALLS (the hard ceiling).
+# The budget cap above stays the real cost guard. When the cap is hit, the findings page
+# offers a Continue button that adds CONTINUE_TOOL_CALLS more.
+TOOL_CALLS_PER_ITEM = 2
+TOOL_CALLS_SPARE = 3
+MIN_TOOL_CALLS = 6
+MAX_TOOL_CALLS = 30
+CONTINUE_TOOL_CALLS = 6
 
 # How hard Claude thinks in the agent loop: "low", "medium" or "high".
 # Thinking tokens are billed as output, so higher effort costs more.

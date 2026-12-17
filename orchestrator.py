@@ -205,6 +205,17 @@ def run_analysis(state: RunState, llm, model: str, on_event=None) -> analytics_a
     return state.analysis
 
 
+def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=None) -> analytics_agent.AgentRun:
+    """Day 5: the reviewer clicked Continue. Same conversation, more tool calls; charts and report are redone."""
+    run = state.analysis
+    if run is None:
+        raise ValueError("There is no analysis to continue.")
+    analytics_agent.continue_analysis(run, extra or config.CONTINUE_TOOL_CALLS, state.context, llm, state.db_path,
+                                      state.logger, on_event)
+    state.charts, state.report_draft, state.report_path, state.slides_path = {}, None, None, None
+    return run
+
+
 # ---------------------------------------------------------------------------
 # Day 4: charts and the report
 # ---------------------------------------------------------------------------
