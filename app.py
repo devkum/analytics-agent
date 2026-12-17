@@ -40,7 +40,7 @@ from core import cleaning
 from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
-from agents.analytics_agent import estimate_continue_cost
+from agents.analytics_agent import analyst_items, estimate_continue_cost
 from agents.helper_agent import ask_about_page
 from agents.metric_agent import VERDICTS, propose_metric
 from agents.quality_agent import context_summary
@@ -187,12 +187,79 @@ STAGES = {
 }
 
 
+def can_view(key: str) -> bool:
+    """A step can be opened once it has something to show."""
+    state = ss.get("state")
+    if key == "load":
+        return True
+    if state is None:
+        return False
+    return {"profile": True, "semantic": state.context is not None, "cleaning": state.dq_report is not None,
+            "done": state.after_report is not None, "ask": state.after_report is not None,
+            "plan": state.plan is not None and "proposed_plan" in ss,
+            "findings": state.analysis is not None,
+            "report": state.report_draft is not None and "proposed_report" in ss}[key]
+
+
+def prefill_cleaning() -> None:
+    """Set checkpoint 2's switches to what you decided last time (Streamlit forgets widgets you can't see)."""
+    for step in ss.state.steps:
+        ss[f"ok_{step.step_id}_{ss.version}"] = step.accepted
+
+
+def go_to(key: str) -> None:
+    """Open an earlier (or later, already reached) step from the sidebar. Viewing changes nothing."""
+    ss.pending = None
+    if key == "cleaning" and ss.state.after_report is not None:
+        prefill_cleaning()
+    ss.state.logger.log("step_viewed", stage=key) if "state" in ss else None
+    ss.stage = key
+
+
+def gate(stage: str, clicked: bool, changed: bool) -> str:
+    """
+    Day 5: the warning before a change that makes later steps stale.
+    Returns "go" (do it), "skip" (nothing changed: just move on), or "" (waiting for your answer).
+    Only warns when something was really built after this step AND you really changed this step.
+    """
+    if clicked:
+        ss.pending = stage
+    if ss.get("pending") != stage:
+        return ""
+    later = orchestrator.later_steps(ss.state, stage)
+    if not later:
+        ss.pending = None
+        return "go"
+    if not changed:
+        ss.pending = None
+        return "skip"
+    st.warning(f"This change clears {', '.join(later[:-1]) + ' and ' if len(later) > 1 else ''}{later[-1]}, "
+               "because they were built on what you are changing. Your earlier choices are pre-filled where they "
+               "still apply. Continue?")
+    yes, no, _ = st.columns([2, 1, 3])
+    if yes.button("Yes, redo the later steps", type="primary", key=f"yes_{stage}"):
+        ss.pending = None
+        orchestrator.invalidate(ss.state, stage)
+        return "go"
+    if no.button("Cancel", key=f"no_{stage}"):
+        ss.pending = None
+        st.rerun()
+    return ""
+
+
 def sidebar() -> None:
     with st.sidebar:
         st.header("Analytics Agent")
         st.caption("The AI explains and chooses. Code calculates and checks.")
+        # Day 5: finished steps are clickable. Looking is free; changes warn only where they matter.
+        order = list(STAGES)
         for key, label in STAGES.items():
-            st.markdown(f"**→ {label}**" if key == ss.stage else label)
+            if key == ss.stage:
+                st.markdown(f"**→ {label}**")
+            elif order.index(key) <= ss.get("reached", 0) and can_view(key):
+                st.button(label, key=f"nav_{key}", type="tertiary", on_click=go_to, args=(key,))
+            else:
+                st.markdown(f"<span style='color:#999'>🔒 {label}</span>", unsafe_allow_html=True)
 
         st.divider()
         st.subheader("Settings")
@@ -263,7 +330,12 @@ def stage_profile() -> None:
                 "min": str(c.min_value or ""), "max": str(c.max_value or ""),
                 "examples": ", ".join(str(v) for v in c.sample_values[:3]),
             } for c in p.columns]), hide_index=True, width="stretch")
-    if st.button("Ask Claude to propose the semantic layer", type="primary"):
+    if ss.state.context is not None:
+        st.info("You already have a semantic layer. Open checkpoint 1 from the sidebar to view or change it.")
+    label = "Ask Claude for a brand-new semantic layer" if ss.state.context is not None else \
+        "Ask Claude to propose the semantic layer"
+    decision = gate("profile", st.button(label, type="primary"), changed=True)
+    if decision == "go":
         ask_for_semantics()
 
 
@@ -358,14 +430,23 @@ def stage_semantic() -> None:
         if edited:
             orchestrator.recheck_semantics(ss.state, edited)
             st.rerun()
-    if c2.button("Approve and continue", type="primary"):
-        edited = edited_context()
+    clicked = c2.button("Approve and continue", type="primary")
+    edited_now = edited_context() if (clicked or ss.get("pending") == "semantic") else None
+    approved_before = ss.get("approved_context")
+    changed = edited_now is None or approved_before is None or edited_now.model_dump() != approved_before
+    decision = gate("semantic", clicked, changed)
+    if decision == "skip":     # nothing changed: carry on to checkpoint 2 as it was
+        go_to("cleaning")
+        st.rerun()
+    if decision == "go":
+        edited = edited_now
         if edited:
             check = orchestrator.recheck_semantics(ss.state, edited)
             if not check.ok:
                 st.error("Fix the errors above first.")
                 st.rerun()
             orchestrator.approve_semantics(ss.state, ss.proposed, edited)
+            ss.approved_context = edited.model_dump()
             with st.spinner("Running quality checks; Claude is explaining them and proposing fixes..."):
                 try:
                     orchestrator.propose_quality(ss.state, get_llm())
@@ -516,7 +597,15 @@ def stage_cleaning() -> None:
     broken = [u.step_id for u in user_steps if u.error]
     if broken:
         st.warning(f"Your action(s) {', '.join(broken)} have an error and will be skipped until you fix them.")
-    if st.button("Apply the approved steps", type="primary"):
+    signature = (sorted(approved), [(c.step_id, c.sql) for c in claude_steps()],
+                 [(u.step_id, u.sql) for u in user_steps if not u.error])
+    clicked = st.button("Apply the approved steps", type="primary")
+    decision = gate("cleaning", clicked, changed=signature != ss.get("applied_signature"))
+    if decision == "skip":
+        go_to("done")
+        st.rerun()
+    if decision == "go":
+        ss.applied_signature = signature
         for step in claude_steps():
             if step.step_id in approved:
                 step.status = "edited" if step.sql != step.original_sql else "approved"
@@ -525,7 +614,14 @@ def stage_cleaning() -> None:
         with st.spinner("Building clean tables and re-running the quality checks..."):
             orchestrator.apply_cleaning(ss.state, user_steps=[u for u in user_steps if not u.error],
                                         issue_actions=actions)
-        ss.stage = "done"
+        if ss.state.plan is not None and not ss.state.plan_approved:
+            # The plan was kept: back to checkpoint 3 with your steps and instructions filled in.
+            ss.proposed_plan = ss.state.plan.model_copy(deep=True)
+            ss.version += 1
+            ss[f"additions_{ss.version}"] = analyst_items(ss.state.plan)
+            ss.stage = "plan"
+        else:
+            ss.stage = "done"
         st.rerun()
 
 
@@ -606,10 +702,7 @@ def example_args(name: str, ctx: DatasetContext) -> dict:
 
 def back_to_cleaning() -> None:
     """Return to checkpoint 2 with each step's switch set the way you left it."""
-    for step in ss.state.steps:
-        ss[f"ok_{step.step_id}_{ss.version}"] = step.accepted
-    ss.state.plan, ss.state.plan_approved, ss.state.analysis = None, False, None  # now out of date
-    ss.stage = "cleaning"
+    go_to("cleaning")   # nothing is cleared yet: you are only warned if you then change something
     st.rerun()
 
 
@@ -707,8 +800,10 @@ def stage_ask() -> None:
              "before any analysis runs.")
     question = st.text_area("Your question", ss.get("question", DEMO_QUESTION), height=100)
     st.caption(f"Model: {ss.model_label}. Change it in the sidebar settings.")
-    if st.button("Propose an analysis plan", type="primary") and question.strip():
+    clicked = st.button("Propose an analysis plan", type="primary") and bool(question.strip())
+    if clicked:
         ss.question = question.strip()
+    if gate("plan", clicked, changed=True) == "go":
         ask_for_plan()
 
 
@@ -719,8 +814,10 @@ def ask_for_plan(feedback: str = "") -> None:
         except LLMError as e:
             st.error(str(e))
             st.stop()
+    previous = ss.get(f"additions_{ss.version}") or ss.get("last_additions", [])
     ss.proposed_plan = ss.state.plan.model_copy(deep=True)
     ss.version += 1
+    ss[f"additions_{ss.version}"] = list(previous)   # your own instructions carry over to the new plan
     ss.stage = "plan"
     st.rerun()
 
@@ -779,7 +876,21 @@ def stage_plan() -> None:
     notes = "\n".join(f"- {a}" for a in [*additions, ss.get(draft_key, "").strip()] if a)
     st.caption(f"Model: {ss.model_label}  ·  budget left: ${get_llm().remaining_usd:.2f}")
 
-    if st.button("Approve plan and run the analysis", type="primary"):
+    clicked = st.button("Approve plan and run the analysis", type="primary")
+    try:
+        candidate = AnalysisPlan(
+            question=restated.strip(), analyst_notes=notes,
+            steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
+                   for r in records(steps) if r.get("step")])
+        changed = not ss.state.plan_approved or candidate.model_dump() != ss.state.plan.model_dump()
+    except ValidationError:
+        changed = True
+    decision = gate("plan", clicked, changed)
+    if decision == "skip":
+        go_to("findings")
+        st.rerun()
+    if decision == "go":
+        ss.last_additions = list(additions)
         try:
             approved = AnalysisPlan(
                 question=restated.strip(), analyst_notes=notes,
@@ -938,10 +1049,27 @@ def stage_findings() -> None:
         st.caption(f"Read from runs/{ss.state.run_id}/log.jsonl. One row per event, oldest first.")
         st.dataframe(timeline(ss.state.logger.path), hide_index=True, width="stretch")
 
+    if run.result is not None and run.result.next_questions:
+        st.subheader("Investigate further")
+        st.caption("Start a follow-up from one of these. It goes back to step 6 with the question filled in; this "
+                   "analysis stays in the log.")
+        for i, question in enumerate(run.result.next_questions):
+            if st.button(f"Investigate: {question}", key=f"follow_{i}"):
+                ss.question = question
+                ss.state.logger.log("follow_up_started", question=question)
+                ss.stage = "ask"
+                st.rerun()
+
     st.divider()
-    b1, b2 = st.columns(2)
-    if run.result is not None and b1.button("Continue: draft the report", type="primary"):
-        ask_for_report()
+    b1, b2, b3 = st.columns(3)
+    has_report = ss.state.report_draft is not None and "proposed_report" in ss
+    if has_report and b3.button("Back to the report"):
+        go_to("report")
+        st.rerun()
+    label = "Draft a new report" if has_report else "Continue: draft the report"
+    clicked = run.result is not None and b1.button(label, type="primary")
+    if gate("findings", clicked, changed=True) == "go":
+        ask_for_report(ss.state.report_keep or None)
     if b2.button("Ask another question"):
         ss.stage = "ask"
         st.rerun()
@@ -1103,6 +1231,7 @@ def stage_report() -> None:
 # Main: draw the sidebar, then the current stage
 # ---------------------------------------------------------------------------
 
+ss.reached = max(ss.get("reached", 0), list(STAGES).index(ss.stage))
 sidebar()
 {"load": stage_load, "profile": stage_profile, "semantic": stage_semantic, "cleaning": stage_cleaning,
  "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings, "report": stage_report}[ss.stage]()
