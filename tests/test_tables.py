@@ -46,7 +46,7 @@ def test_breakdown_table_and_its_driver_line(tiny_db, tiny_context):
     t = tables[0]
     assert t.header == ["City", "Oct", "Nov", "Change", "%", "Share of change"]
     assert t.rows[0][:4] == ["Delhi", "700", "1,400", "+700"]          # biggest mover first
-    assert t.driver == "Delhi accounts for 140% of the change."          # Pune went the other way
+    assert t.driver == "Delhi's change is 140% of the net change, because other city values moved the other way."
 
 
 def test_other_results_get_a_plain_table(tiny_db, tiny_context):

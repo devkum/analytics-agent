@@ -819,8 +819,15 @@ def stage_report() -> None:
     if ss.get("report_ready") and state.report_path is not None:
         st.success(f"Report built: {state.report_path.name} in runs/{state.run_id}/. Open it in a browser; "
                    "Ctrl+P (Cmd+P on a Mac) saves it as a PDF.")
-        st.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
+        d1, d2 = st.columns(2)
+        d1.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
                            file_name=f"report_{state.run_id}.html", mime="text/html")
+        if state.slides_path is not None:
+            d2.download_button("Export to PowerPoint (.pptx)", data=state.slides_path.read_bytes(),
+                               file_name=f"report_{state.run_id}.pptx",
+                               mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                               help="A title slide, a summary slide, then one slide per finding with its chart, "
+                                    "table and takeaway. The charts are real PowerPoint charts you can restyle.")
 
     with st.expander("Not happy? Ask Claude for a new draft with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. lead with the delivery problem; shorter summary",

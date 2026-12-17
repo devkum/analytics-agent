@@ -17,3 +17,6 @@ python-dotenv>=1.0 # reads your secret API key from the .env file
 # Day 4 libraries (charts and the report):
 plotly>=6.0        # interactive charts (hover to see exact values) for the app and the report
 jinja2>=3.1        # fills an HTML template with the report's text, numbers and charts
+
+# Day 5 libraries (exports):
+python-pptx>=1.0   # writes PowerPoint (.pptx) files: the "Export to PowerPoint" button

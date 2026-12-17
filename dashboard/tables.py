@@ -221,10 +221,15 @@ def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
     driver = ""
     top = [row for row in r.rows if row.get("share_of_change_pct") is not None]
     if top:
-        driver = f"{top[0]['segment']} accounts for {top[0]['share_of_change_pct']:.0f}% of the change"
-        if len(top) >= 3:
-            driver += f"; the top 3 {dim.lower()} values together for {sum(x['share_of_change_pct'] for x in top[:3]):.0f}%"
-        driver += "."
+        first, share = top[0]["segment"], top[0]["share_of_change_pct"]
+        if share > 100:   # one segment moved more than the total: the others partly made up for it
+            driver = (f"{first}'s change is {share:.0f}% of the net change, because other "
+                      f"{dim.lower()} values moved the other way.")
+        else:
+            driver = f"{first} accounts for {share:.0f}% of the change"
+            if len(top) >= 3 and all(x["share_of_change_pct"] > 0 for x in top[:3]):
+                driver += f"; the top 3 together for {sum(x['share_of_change_pct'] for x in top[:3]):.0f}%"
+            driver += "."
     note = f"Top {BREAKDOWN_ROWS} of {r.row_count} segments, by size of change." if r.row_count > BREAKDOWN_ROWS else ""
     return SummaryTable(title=f"{humanize(r.args['metric'])} by {dim.lower()}", header=header, rows=rows,
                         numeric=[False] + [True] * (len(header) - 1), driver=driver, note=note, sources=[cid])
