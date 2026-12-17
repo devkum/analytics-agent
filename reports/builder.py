@@ -26,6 +26,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
 from core.formatting import format_value, unit_from_label
+from dashboard.tables import finding_tables, table_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from schemas.report import ChartSpec, ReportDraft
 
@@ -64,6 +65,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
             first_chart = False
         findings.append({
             "headline": f.headline, "detail": f.detail, "confidence": CONFIDENCE[f.confidence],
+            "tables": [table_html(t) for t in finding_tables(f, results, state.context)],
             "confidence_key": f.confidence, "chart": html, "chart_source": spec.source if spec else "",
             "numbers": [{"display": format_value(r.value, unit_from_label(r.label)), "label": r.label,
                          "evidence": r.evidence, "traced": (n, str(r.value)) not in failed} for r in f.numbers],

@@ -42,7 +42,7 @@ from agents.report_agent import check_draft, fill
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
-from dashboard.tables import formatted_rows
+from dashboard.tables import finding_tables, formatted_rows, table_html
 from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
@@ -665,11 +665,21 @@ def stage_findings() -> None:
                 st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
                 st.write(f.detail)
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
+                # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
+                # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
+                tables = finding_tables(f, run.results_by_id, ss.state.context)
+                for t in tables:
+                    st.markdown(table_html(t), unsafe_allow_html=True)
                 if f.numbers:
-                    st.dataframe(pd.DataFrame([{
-                        "number": format_value(r.value, unit_from_label(r.label)), "what": r.label, "from tool call": r.evidence,
-                        "traced": "no" if (n, str(r.value)) in problems else "yes",
-                    } for r in f.numbers]), hide_index=True, width="stretch")
+                    with st.expander("Show sources"):
+                        st.dataframe(pd.DataFrame([{
+                            "number": format_value(r.value, unit_from_label(r.label)), "what": r.label,
+                            "from tool call": r.evidence,
+                            "traced": "no" if (n, str(r.value)) in problems else "yes",
+                        } for r in f.numbers]), hide_index=True, width="stretch")
+                        if tables:
+                            st.caption("The table above was built by code from tool call(s) "
+                                       + ", ".join(sorted({c for t in tables for c in t.sources})) + ".")
                 for i in run.provenance:
                     if i.finding == n:
                         (st.error if i.severity == "error" else st.warning)(i.problem)

@@ -150,6 +150,9 @@ def test_question_plan_and_findings(app):
     assert [m.label for m in at.metric][3:6] == ["revenue", "order_count", "avg_order_value"]
     assert at.session_state["state"].charts[1].title == "Revenue fell in November"
     assert any("Drawn by code from tool call t1" in c.value for c in at.caption)
+    # Day 5: a readable table per finding, with the audit trail folded away under "Show sources"
+    assert any("<table" in m.value and "Revenue" in m.value for m in at.markdown)
+    assert any(e.label == "Show sources" for e in at.expander)
     timeline = next(d for d in at.dataframe if "event" in d.value.columns).value
     assert {"tool_call", "checkpoint_approved", "charts_chosen"} <= set(timeline["event"])
 
