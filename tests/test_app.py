@@ -41,6 +41,8 @@ def submit_from_result(messages):
     })]
 
 
+CHARTS = {"charts": [{"finding": 1, "chart_type": "bar", "source": "t1", "x": "period", "y": ["value"],
+                       "title": "Revenue fell in November"}]}
 AGENT_TURNS = [[text("Sizing the change."), tool("compare_periods", COMPARE)], submit_from_result]
 
 
@@ -56,6 +58,7 @@ def app(tmp_path, monkeypatch):
         {"items": [{"issue_number": n, "explanation": "Explained."} for n in range(1, 40)]},
         CLEANING,
         PLAN,
+        CHARTS,
     ], turns=AGENT_TURNS)
     at.run()
     return at
@@ -140,3 +143,7 @@ def test_question_plan_and_findings(app):
     assert run.model == "claude-sonnet-5-5"           # the sidebar switch reached the agent
     assert run.result.findings[0].numbers[0].value < 0  # the planted November drop
     assert any("Every number was traced" in s.value for s in at.success)
+    # Day 4: KPI cards from the semantic layer, and the chart Claude picked for finding 1
+    assert [m.label for m in at.metric][3:6] == ["revenue", "order_count", "avg_order_value"]
+    assert at.session_state["state"].charts[1].title == "Revenue fell in November"
+    assert any("Drawn by code from tool call t1" in c.value for c in at.caption)
