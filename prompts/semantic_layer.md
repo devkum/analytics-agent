@@ -17,7 +17,8 @@ Your job is to describe what the data means so that later steps can analyse it w
    - expression must be an aggregate (SUM, COUNT, COUNT(DISTINCT ...), AVG, or a ratio of aggregates).
    - Use filter for business rules (for example, only completed or successful rows count toward revenue), based on the status values you can see in the profile.
    - Include at least one count metric (e.g. number of orders, events or users) and, where the data has money, one total-value metric and one average-per-unit metric.
-   - Set additive correctly: true only for sums and plain counts of rows.
+   - Set additive correctly: true only for SUM(...) and plain row counts such as COUNT(*). It means the values for each segment add up to the total (revenue of city A + city B = total revenue).
+   - additive is ALWAYS false for COUNT(DISTINCT ...), averages, medians, minimums, maximums and ratios. Example: COUNT(DISTINCT customer_id) is not additive, because a customer who ordered in two cities is counted once in each city but only once in the total. Code rejects a metric that breaks this rule.
    - Use only column names that appear in the profile, spelled exactly.
 5. default_grain: day, week or month, whichever suits the date range.
 6. date_rules: pairs of dates where one must never come before the other (for example, delivered after ordered, ended after started). Only include rules you are confident about. When the two columns are in different tables, set join_column to the shared key.

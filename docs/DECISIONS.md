@@ -102,3 +102,42 @@ and why. These double as interview answers.
 - **Chose:** `runs/<run_id>/analytics.duckdb` next to that run's log.
 - **Why:** uploading a new dataset can't mix with tables from an earlier one, and a
   run's data and log stay together for debugging.
+
+## D14. A hand-written agent loop with hard limits
+- **Chose:** a plain `while` loop in `agents/analytics_agent.py`: Claude asks for a
+  tool, code runs it through `run_tool()`, the result goes back with an id (t1, t2,
+  ...), until Claude calls `submit_findings`. Limits: 10 tool calls, a budget cap,
+  one reminder if Claude stops without submitting, one round to fix findings.
+- **Considered:** the SDK's tool runner (writes the loop for you); an agent framework.
+- **Why:** every rule we care about (step cap, budget, error feedback, provenance
+  check before accepting findings) is a few visible lines in our own loop. Easier
+  to explain and debug than hooks inside someone else's loop.
+
+## D15. Findings cite tool-call ids, and code checks every number
+- **Chose:** each finding lists its numbers with the id of the tool result they came
+  from. `core/provenance.py` checks each one appears in that result (allowing small
+  rounding) and that numbers written in the text are listed. Problems go back to
+  Claude once; anything still wrong is shown to you, flagged, never hidden.
+- **Why:** "no number is invented" becomes something code enforces, not a hope.
+
+## D16. Prompt caching only where the same prompt is re-sent
+- **Chose:** automatic caching (`cache_control` on the request) in the agent loop
+  only. Tools and system text are identical on every turn, and the conversation only
+  grows at the end, so each turn reads the earlier turns from the cache.
+- **Considered:** caching every call.
+- **Why:** a cache write costs 25% more than normal input. The one-shot steps send a
+  different prompt each time, so caching them would add cost and save nothing.
+
+## D17. Claude reads a trimmed copy of each tool result
+- **Chose:** `result_for_ai()` sends at most 20 rows and about 6,000 characters,
+  without the SQL. The full result is kept for the app, the log and the provenance check.
+- **Why:** every result stays in the conversation and is re-sent on each later turn,
+  so an oversized result is paid for many times over.
+
+## D18. A per-run budget cap and a model switch
+- **Chose:** every Claude call checks the run's spend first (default cap $1.00,
+  editable in the sidebar); the agent is told to wrap up at 80% and stopped at 100%.
+  The plan and the agent loop run on Haiku 5.5 (the default) or Sonnet 5.5, picked in the sidebar.
+  Sonnet requests ask for the API's automatic fallback model if Sonnet declines.
+- **Why:** a looping agent or a bug can never run up a large bill. Haiku is about
+  20x cheaper for building and testing; Sonnet reasons better for the real demo.

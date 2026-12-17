@@ -13,6 +13,8 @@ share of rows whose key finds a partner in the other table. Analogy: the %
 of a VLOOKUP column that doesn't come back as #N/A.
 """
 
+import re
+
 import duckdb
 
 from core import sql_guard
@@ -26,6 +28,24 @@ LOW_MATCH_ERROR = 0.50    # below this, the join is almost certainly wrong
 
 def q(name: str) -> str:
     return f'"{name}"'
+
+
+def non_additive_reason(expression: str) -> str | None:
+    """
+    Why a metric can't be additive, judged from its SQL, or None if it can be.
+    Additive means the segment values add up to the total (city A + city B = all).
+      COUNT(DISTINCT customer_id)  a customer who buys in two cities is counted in both
+      AVG(...)                     averages of segments don't add up to the overall average
+      SUM(a) / SUM(b)              neither do ratios
+    """
+    sql = " ".join(expression.upper().split())
+    if re.search(r"COUNT\s*\(\s*DISTINCT", sql) or "APPROX_COUNT_DISTINCT" in sql:
+        return "it counts distinct values, and one value can appear in several segments"
+    if re.search(r"\b(AVG|MEDIAN|QUANTILE\w*|PERCENTILE\w*|MIN|MAX)\s*\(", sql):
+        return "averages, medians, minimums and maximums of segments don't add up to the total"
+    if "/" in sql:
+        return "it is a ratio, and ratios of segments don't add up to the total"
+    return None
 
 
 def metric_test_sql(table: str, expression: str, filter_sql: str | None) -> str:
@@ -110,6 +130,10 @@ def check_context(context: DatasetContext, con: duckdb.DuckDBPyConnection) -> Co
         info = context.table(m.table)
         if info is None or not info.time_column:
             warn(f"Metric '{m.name}' is on table '{m.table}', which has no time column, so it can't be compared over time.")
+
+        reason = non_additive_reason(m.expression)
+        if m.additive and reason:
+            err(f"Metric '{m.name}' is marked additive, but {reason}. Untick additive.")
 
         sql = metric_test_sql(m.table, m.expression, m.filter)
         guard = sql_guard.validate_sql(sql, catalog)

@@ -168,6 +168,18 @@ def revert(steps: list[CleaningStep], step_id: str, db_path: Path | None = None,
     return rebuild(steps, db_path, logger)
 
 
+def reapply(steps: list[CleaningStep], step_id: str, db_path: Path | None = None, logger=None) -> dict[str, dict]:
+    """
+    Change your mind the other way: a step you rejected or reverted is approved
+    after all. Mark it accepted and rebuild, so it runs in its original place in the order.
+    """
+    step = next(s for s in steps if s.step_id == step_id)
+    step.status = "edited" if step.sql != step.original_sql else "approved"
+    if logger:
+        logger.log("cleaning_step_reapplied", step=step_id)
+    return rebuild(steps, db_path, logger)
+
+
 def after_cleaning_report(db_path: Path | None = None, date_rules: list[DateOrderRule] | None = None) -> DQReport:
     """
     Run the SAME quality checks on the clean tables, for a before/after score.

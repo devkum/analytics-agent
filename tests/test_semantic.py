@@ -44,6 +44,24 @@ def test_metric_that_is_not_an_aggregate_is_an_error(tiny_db):
     assert any("one number" in e for e in check(tiny_db, d).errors)
 
 
+def test_distinct_count_marked_additive_is_an_error(tiny_db):
+    d = context_dict()
+    d["metrics"][1].update(expression="COUNT(DISTINCT order_id)", additive=True)
+    errors = check(tiny_db, d).errors
+    assert any("marked additive" in e and "distinct" in e for e in errors)
+    d["metrics"][1]["additive"] = False  # unticking fixes it
+    assert check(tiny_db, d).errors == []
+
+
+def test_average_and_ratio_marked_additive_are_errors(tiny_db):
+    d = context_dict()
+    d["metrics"][2]["additive"] = True  # AVG(amount)
+    d["metrics"][0].update(expression="SUM(amount) / COUNT(*)")  # a ratio, still marked additive
+    errors = check(tiny_db, d).errors
+    assert any("avg_order_value" in e and "average" in e for e in errors)
+    assert any("ratio" in e for e in errors)
+
+
 def test_dangerous_metric_sql_is_blocked_by_the_guard(tiny_db):
     d = context_dict()
     d["metrics"][0]["filter"] = "1=1; DROP TABLE orders"
