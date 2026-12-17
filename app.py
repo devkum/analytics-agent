@@ -39,6 +39,7 @@ import orchestrator
 from core import cleaning
 from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
+from agents.analytics_agent import estimate_continue_cost
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
@@ -535,9 +536,12 @@ def fit_height(text: str, chars_per_line: int = 90) -> int:
 
 def stage_plan() -> None:
     st.title("7. Checkpoint 3: review the analysis plan")
-    st.write("This is what the agent intends to do. Edit, add or delete steps, then approve. The agent "
-             f"follows the plan with at most {config.MAX_TOOL_CALLS} tool calls, and every number it reports "
-             "is checked against the tool result it came from.")
+    st.write("This is what the agent intends to do. Edit, add or delete steps, then approve. The agent works "
+             "through your own instructions first, then the plan. Every number it reports is checked against the "
+             "tool result it came from.")
+    st.caption(f"Step cap: about {config.TOOL_CALLS_PER_ITEM} tool calls per step and per instruction of yours, plus "
+               f"{config.TOOL_CALLS_SPARE} spare, at most {config.MAX_TOOL_CALLS}. If it runs out, you can continue "
+               "from the findings page.")
     plan, v = ss.state.plan, ss.version
     # A text area grows downwards instead of scrolling sideways; size it to fit the text.
     restated = st.text_area("The question, as Claude understood it", plan.question, key=f"pq_{v}",
@@ -661,11 +665,13 @@ def stage_findings() -> None:
     if run.plan.analyst_notes:
         st.caption("Your instructions to the agent:  \n" + run.plan.analyst_notes.replace("\n", "  \n"))
     c1, c2, c3 = st.columns(3)
-    c1.metric("Tool calls", f"{len(run.tool_calls)} / {config.MAX_TOOL_CALLS}")
+    c1.metric("Tool calls", f"{len(run.tool_calls)} / {run.cap}")
     c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")
     c3.metric("Model", run.model)
 
     show_kpis(ss.state.kpis)
+
+    show_continue(run)
 
     if run.result is None:
         st.warning(f"No findings were handed in. {run.message}")
@@ -733,6 +739,36 @@ def stage_findings() -> None:
     if b2.button("Ask another question"):
         ss.stage = "ask"
         st.rerun()
+
+
+def show_continue(run) -> None:
+    """Day 5: when the agent ran out of tool calls, list what is unanswered and offer to continue."""
+    if not run.can_continue:
+        return
+    with st.container(border=True):
+        if run.unanswered:
+            st.markdown("**Still unanswered**  \n" + "\n".join(f"- {u}" for u in run.unanswered))
+        else:
+            st.markdown(f"**The analysis stopped early:** {run.message}")
+        extra = config.CONTINUE_TOOL_CALLS
+        estimate = estimate_continue_cost(run, extra)
+        if run.stopped == "budget":
+            st.info("The run's budget is used up. Raise the budget in the sidebar, then continue.")
+        if st.button(f"Continue with {extra} more tool calls (about ${estimate:.3f})", type="primary",
+                     help="Resumes the same conversation: earlier results are reused, not re-run. The budget cap "
+                          "still applies."):
+            with st.status("The agent is continuing...", expanded=True) as status:
+                def show(kind, info):
+                    if kind == "tool":
+                        line = f"{info['call_id']}: {info['name']}({json.dumps(info['args'])})"
+                        st.write(("✗ " + line + f" → {info['error']}") if info["error"] else ("✓ " + line))
+                orchestrator.continue_analysis(ss.state, get_llm(), extra, on_event=show)
+                try:
+                    orchestrator.propose_charts(ss.state, get_llm())
+                except LLMError as e:
+                    st.write(f"No charts: {e}")
+                status.update(label=f"Finished: {run.message or run.stopped}", state="complete")
+            st.rerun()
 
 
 def ask_for_report(keep: list[int] | None = None, feedback: str = "") -> None:
