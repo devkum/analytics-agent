@@ -35,6 +35,7 @@
   table.data th { color: var(--muted); font-weight: 600; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .untraced { color: var(--red); font-weight: 600; }
+  details.sources summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 6px; }
   .chart-title { font-weight: 600; margin: 12px 0 0; }
   ul { padding-left: 20px; } li { margin: 4px 0; }
   details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
@@ -75,14 +76,18 @@
     <h3>{{ loop.index }}. {{ f.headline }} <span class="badge {{ f.confidence_key }}">{{ f.confidence }}</span></h3>
     <p>{{ f.detail }}</p>
     {% if f.chart %}{{ f.chart | safe }}<p class="note">Chart drawn by code from result {{ f.chart_source }}.</p>{% endif %}
+    {% for t in f.tables %}{{ t | safe }}{% endfor %}
     {% if f.numbers %}
-    <table class="data">
-      <tr><th>Number</th><th>What it is</th><th>Source</th></tr>
-      {% for n in f.numbers %}
-      <tr><td class="num">{{ n.display }}</td><td>{{ n.label }}</td>
-          <td>{{ n.evidence }}{% if not n.traced %} <span class="untraced">not traced</span>{% endif %}</td></tr>
-      {% endfor %}
-    </table>
+    <details class="sources">
+      <summary>Show sources</summary>
+      <table class="data">
+        <tr><th>Number</th><th>What it is</th><th>Source</th></tr>
+        {% for n in f.numbers %}
+        <tr><td class="num">{{ n.display }}</td><td>{{ n.label }}</td>
+            <td>{{ n.evidence }}{% if not n.traced %} <span class="untraced">not traced</span>{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+    </details>
     {% endif %}
   </section>
   {% endfor %}

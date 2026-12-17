@@ -37,11 +37,18 @@ from pydantic import ValidationError
 import config
 import orchestrator
 from core import cleaning
-from core.formatting import format_value
+from core.issue_actions import action_sql, actions_for, build_step, label_for
+from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
+from agents.analytics_agent import analyst_items, estimate_continue_cost
+from agents.helper_agent import ask_about_page
+from agents.metric_agent import VERDICTS, propose_metric
+from agents.quality_agent import context_summary
+from core.glossary import term
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
-from dashboard.charts import build_figure, chart_rows, unit_for
+from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
+from dashboard.tables import finding_tables, formatted_rows, table_html
 from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
@@ -103,6 +110,75 @@ def show_check(check) -> None:
         st.success("Code checked every table, column, join, metric and date rule: no errors.")
 
 
+def ask_claude_box(checkpoint: str, page_text: str) -> None:
+    """
+    Day 5: a read-only "Ask Claude" box. Haiku answers from what is on this page and the
+    glossary; it can't change anything. Questions and answers stay on the page for this run.
+    """
+    history = ss.setdefault(f"qa_{checkpoint}", [])
+    with st.expander("Ask Claude about this page (read-only)", expanded=bool(history)):
+        st.caption("For clarifying questions, e.g. \"Is my metric additive?\". Claude answers on Haiku (well under a "
+                   "cent) from what is on this page. It never edits anything: you make every change yourself.")
+        for q, a in history:
+            st.markdown(f"**You:** {q}  \n**Claude:** {a}")
+        box = f"ask_{checkpoint}"
+
+        def ask() -> None:
+            question = ss.get(box, "").strip()
+            if not question:
+                return
+            try:
+                history.append((question, ask_about_page(question, checkpoint, page_text, get_llm(),
+                                                         ss.state.logger)))
+            except LLMError as e:
+                history.append((question, f"(No answer: {e})"))
+            ss[box] = ""
+
+        st.text_input("Your question", key=box)
+        st.button("Ask", key=f"askbtn_{checkpoint}", on_click=ask)
+
+
+def semantic_page_text() -> str:
+    ctx, check = ss.state.context, ss.state.context_check
+    return (context_summary(ctx) + "\n\nMetrics in full:\n"
+            + "\n".join(f"- {m.model_dump_json()}" for m in ctx.metrics)
+            + "\nJoins: " + "; ".join(f"{r.from_table}.{r.from_column} -> {r.to_table}.{r.to_column} "
+                                        f"(match rate {r.match_rate})" for r in ctx.relationships)
+            + "\nCode check errors: " + ("; ".join(check.errors) or "none")
+            + "\nCode check warnings: " + ("; ".join(check.warnings) or "none"))
+
+
+def cleaning_page_text() -> str:
+    state = ss.state
+    lines = [f"Quality score before cleaning: {state.dq_report.quality_score} / 100", "Issues found by code:"]
+    lines += [f"{n}. [{i.severity}] {i.description} Claude: {i.explanation}"
+              for n, i in enumerate(state.dq_report.issues, start=1)]
+    lines += ["Claude's proposed steps:"]
+    lines += [f"{s.step_id}. {s.title} on {s.table}: {s.sql} (fixes issues {s.fixes_issues}; changes "
+              f"{s.rows_changed} of {s.rows_before} rows){' ERROR: ' + s.error if s.error else ''}. Why: {s.why}"
+              for s in claude_steps()]
+    lines += [f"Left alone: issue {x.issue_number}: {x.reason}" for x in state.not_fixed]
+    return "\n".join(lines)
+
+
+def plan_page_text() -> str:
+    plan = ss.state.plan
+    return (f"Question: {plan.question}\nPlan steps:\n" + "\n".join(f"{n}. {s.step} (tool: {s.tool or 'Claude decides'})"
+            for n, s in enumerate(plan.steps, start=1))
+            + f"\nTools available: {', '.join(TOOLS)}\nAnalyst additions so far: "
+            + ("; ".join(ss.get(f"additions_{ss.version}", [])) or "none"))
+
+
+def report_page_text() -> str:
+    run, draft = ss.state.analysis, ss.state.report_draft
+    findings = "\n".join(f"{n}. {f.headline} ({f.confidence}). {f.detail}"
+                          for n, f in enumerate(run.result.findings, start=1))
+    return (f"Question: {run.question}\nAnswer: {run.result.answer}\nFindings:\n{findings}\n"
+            f"Report title: {fill(draft.title, ss.state.report_numbers)}\n"
+            f"Summary: {fill(draft.executive_summary, ss.state.report_numbers)}\n"
+            f"Caveats: {'; '.join(run.result.caveats) or 'none'}")
+
+
 STAGES = {
     "load": "1. Load data", "profile": "2. Profile", "semantic": "3. Semantic layer (checkpoint 1)",
     "cleaning": "4. Cleaning (checkpoint 2)", "done": "5. Clean data and tools", "ask": "6. Ask a question",
@@ -111,12 +187,79 @@ STAGES = {
 }
 
 
+def can_view(key: str) -> bool:
+    """A step can be opened once it has something to show."""
+    state = ss.get("state")
+    if key == "load":
+        return True
+    if state is None:
+        return False
+    return {"profile": True, "semantic": state.context is not None, "cleaning": state.dq_report is not None,
+            "done": state.after_report is not None, "ask": state.after_report is not None,
+            "plan": state.plan is not None and "proposed_plan" in ss,
+            "findings": state.analysis is not None,
+            "report": state.report_draft is not None and "proposed_report" in ss}[key]
+
+
+def prefill_cleaning() -> None:
+    """Set checkpoint 2's switches to what you decided last time (Streamlit forgets widgets you can't see)."""
+    for step in ss.state.steps:
+        ss[f"ok_{step.step_id}_{ss.version}"] = step.accepted
+
+
+def go_to(key: str) -> None:
+    """Open an earlier (or later, already reached) step from the sidebar. Viewing changes nothing."""
+    ss.pending = None
+    if key == "cleaning" and ss.state.after_report is not None:
+        prefill_cleaning()
+    ss.state.logger.log("step_viewed", stage=key) if "state" in ss else None
+    ss.stage = key
+
+
+def gate(stage: str, clicked: bool, changed: bool) -> str:
+    """
+    Day 5: the warning before a change that makes later steps stale.
+    Returns "go" (do it), "skip" (nothing changed: just move on), or "" (waiting for your answer).
+    Only warns when something was really built after this step AND you really changed this step.
+    """
+    if clicked:
+        ss.pending = stage
+    if ss.get("pending") != stage:
+        return ""
+    later = orchestrator.later_steps(ss.state, stage)
+    if not later:
+        ss.pending = None
+        return "go"
+    if not changed:
+        ss.pending = None
+        return "skip"
+    st.warning(f"This change clears {', '.join(later[:-1]) + ' and ' if len(later) > 1 else ''}{later[-1]}, "
+               "because they were built on what you are changing. Your earlier choices are pre-filled where they "
+               "still apply. Continue?")
+    yes, no, _ = st.columns([2, 1, 3])
+    if yes.button("Yes, redo the later steps", type="primary", key=f"yes_{stage}"):
+        ss.pending = None
+        orchestrator.invalidate(ss.state, stage)
+        return "go"
+    if no.button("Cancel", key=f"no_{stage}"):
+        ss.pending = None
+        st.rerun()
+    return ""
+
+
 def sidebar() -> None:
     with st.sidebar:
         st.header("Analytics Agent")
         st.caption("The AI explains and chooses. Code calculates and checks.")
+        # Day 5: finished steps are clickable. Looking is free; changes warn only where they matter.
+        order = list(STAGES)
         for key, label in STAGES.items():
-            st.markdown(f"**→ {label}**" if key == ss.stage else label)
+            if key == ss.stage:
+                st.markdown(f"**→ {label}**")
+            elif order.index(key) <= ss.get("reached", 0) and can_view(key):
+                st.button(label, key=f"nav_{key}", type="tertiary", on_click=go_to, args=(key,))
+            else:
+                st.markdown(f"<span style='color:#999'>🔒 {label}</span>", unsafe_allow_html=True)
 
         st.divider()
         st.subheader("Settings")
@@ -187,7 +330,12 @@ def stage_profile() -> None:
                 "min": str(c.min_value or ""), "max": str(c.max_value or ""),
                 "examples": ", ".join(str(v) for v in c.sample_values[:3]),
             } for c in p.columns]), hide_index=True, width="stretch")
-    if st.button("Ask Claude to propose the semantic layer", type="primary"):
+    if ss.state.context is not None:
+        st.info("You already have a semantic layer. Open checkpoint 1 from the sidebar to view or change it.")
+    label = "Ask Claude for a brand-new semantic layer" if ss.state.context is not None else \
+        "Ask Claude to propose the semantic layer"
+    decision = gate("profile", st.button(label, type="primary"), changed=True)
+    if decision == "go":
         ask_for_semantics()
 
 
@@ -225,32 +373,38 @@ def stage_semantic() -> None:
 
     st.subheader("Tables")
     tables = st.data_editor(pd.DataFrame([t.model_dump() for t in ctx.tables]), key=f"tables_{v}",
-                            disabled=["table"], hide_index=True, width="stretch")
+                            disabled=["table"], hide_index=True, width="stretch",
+                            column_config={"grain": st.column_config.TextColumn(help=term("grain")),
+                                           "time_column": st.column_config.TextColumn(help=term("time_column"))})
 
     st.subheader("Metrics")
     st.caption("expression and filter are SQL. Example: expression SUM(amount), filter status = 'delivered'.")
     metrics = st.data_editor(
         pd.DataFrame([m.model_dump() for m in ctx.metrics]), key=f"metrics_{v}", num_rows="dynamic",
         hide_index=True, width="stretch",
-        column_config={"additive": st.column_config.CheckboxColumn(
-            help="Do the values for each segment add up to the total? Revenue: yes (city A + city B = total). "
-                 "Distinct customers, averages and ratios: no.")},
+        column_config={"additive": st.column_config.CheckboxColumn(help=term("additive")),
+                       "expression": st.column_config.TextColumn(help=term("expression")),
+                       "filter": st.column_config.TextColumn(help=term("filter")),
+                       "unit": st.column_config.TextColumn(help=term("unit"))},
     )
+
+    metric_box = st.container()   # Day 5: "add or edit a metric in plain English" goes here (filled below)
 
     st.subheader("Joins")
     st.caption("match_rate is measured by code: the share of rows whose key finds a partner.")
     joins = st.data_editor(pd.DataFrame([r.model_dump() for r in ctx.relationships]), key=f"joins_{v}",
-                           num_rows="dynamic", disabled=["match_rate"], hide_index=True, width="stretch")
+                           num_rows="dynamic", disabled=["match_rate"], hide_index=True, width="stretch",
+                           column_config={"match_rate": st.column_config.NumberColumn(help=term("match_rate"))})
 
     st.subheader("Columns")
     columns = st.data_editor(
         pd.DataFrame([c.model_dump() for c in ctx.columns]), key=f"columns_{v}", disabled=["table", "column"],
         hide_index=True, width="stretch",
         column_config={"role": st.column_config.SelectboxColumn(
-            options=["id", "timestamp", "measure", "dimension", "status", "text"], required=True)},
+            options=["id", "timestamp", "measure", "dimension", "status", "text"], required=True, help=term("role"))},
     )
 
-    st.subheader("Date rules")
+    st.subheader("Date rules", help=term("date_rule"))
     st.caption("later_column must never be before earlier_column. The quality checks test these.")
     rules_df = pd.DataFrame([r.model_dump() for r in ctx.date_rules]) if ctx.date_rules else pd.DataFrame(
         columns=["earlier_table", "earlier_column", "later_table", "later_column", "join_column"])
@@ -267,20 +421,32 @@ def stage_semantic() -> None:
                      f"First: {e.errors()[0]['loc']} {e.errors()[0]['msg']}")
             return None
 
+    with metric_box:
+        metric_helper(edited_context, v)
+
     c1, c2 = st.columns(2)
     if c1.button("Check my edits"):
         edited = edited_context()
         if edited:
             orchestrator.recheck_semantics(ss.state, edited)
             st.rerun()
-    if c2.button("Approve and continue", type="primary"):
-        edited = edited_context()
+    clicked = c2.button("Approve and continue", type="primary")
+    edited_now = edited_context() if (clicked or ss.get("pending") == "semantic") else None
+    approved_before = ss.get("approved_context")
+    changed = edited_now is None or approved_before is None or edited_now.model_dump() != approved_before
+    decision = gate("semantic", clicked, changed)
+    if decision == "skip":     # nothing changed: carry on to checkpoint 2 as it was
+        go_to("cleaning")
+        st.rerun()
+    if decision == "go":
+        edited = edited_now
         if edited:
             check = orchestrator.recheck_semantics(ss.state, edited)
             if not check.ok:
                 st.error("Fix the errors above first.")
                 st.rerun()
             orchestrator.approve_semantics(ss.state, ss.proposed, edited)
+            ss.approved_context = edited.model_dump()
             with st.spinner("Running quality checks; Claude is explaining them and proposing fixes..."):
                 try:
                     orchestrator.propose_quality(ss.state, get_llm())
@@ -291,11 +457,73 @@ def stage_semantic() -> None:
             ss.stage = "cleaning"
             st.rerun()
 
+    ask_claude_box("Checkpoint 1: the semantic layer", semantic_page_text())
+
     with st.expander("Not happy? Ask Claude for a new proposal with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. revenue should exclude returned orders",
                                 key=f"feedback_{v}")
         if st.button("Ask again") and feedback.strip():
             ask_for_semantics(feedback)
+
+
+NEW_METRIC = "A new metric"
+
+
+def metric_helper(edited_context, v: int) -> None:
+    """
+    Day 5: describe a metric in plain English; Claude (Haiku) proposes the definition,
+    code checks it and computes a sample value, and you decide whether to add it.
+    """
+    with st.expander("Add or edit a metric in plain English", expanded="metric_check" in ss):
+        names = [m.name for m in ss.state.context.metrics]
+        target = st.selectbox("Which metric", [NEW_METRIC, *names], key=f"mt_target_{v}")
+        request = st.text_area(
+            "Describe it", key=f"mt_req_{v}", height=80,
+            placeholder="e.g. repeat purchase rate: share of customers with 2 or more orders in the month"
+            if target == NEW_METRIC else "e.g. count cancelled orders too")
+        if st.button("Ask Claude to define it") and request.strip():
+            existing = None if target == NEW_METRIC else ss.state.context.metric(target)
+            base = edited_context() or ss.state.context
+            with st.spinner("Claude is reading the columns; code will check the definition..."):
+                try:
+                    ss.metric_check = (target, propose_metric(request.strip(), base, ss.state.profiles, get_llm(),
+                                                              ss.state.db_path, existing, ss.state.logger))
+                except LLMError as e:
+                    st.error(str(e))
+        if "metric_check" not in ss:
+            return
+        target, check = ss.metric_check
+        p = check.proposal
+        (st.error if p.verdict == "not_possible" else st.warning if p.verdict != "feasible" else st.success)(
+            f"**{VERDICTS[p.verdict]}.** {p.explanation}")
+        if p.metric is not None:
+            m = p.metric
+            st.dataframe(pd.DataFrame([m.model_dump()]), hide_index=True, width="stretch")
+            for e in check.errors:
+                st.error(e)
+            for w in check.warnings:
+                st.warning(w)
+            if check.sample:
+                st.caption("Sample value, computed by code: " + "  ·  ".join(
+                    f"{period}: {format_value(value, m.unit)}" for period, value in check.sample)
+                    + ". Does that look sane?")
+        a, b = st.columns(2)
+        label = "Add to metrics" if target == NEW_METRIC else f"Replace {target} with this"
+        if p.metric is not None and a.button(label, type="primary", disabled=not check.usable,
+                                             help=None if check.usable else "Fix the errors first (or discard)."):
+            edited = edited_context()
+            if edited:
+                edited.metrics = [x for x in edited.metrics if x.name != (None if target == NEW_METRIC else target)]
+                edited.metrics.append(p.metric)
+                orchestrator.recheck_semantics(ss.state, edited)
+                ss.state.logger.log("metric_added", metric=p.metric.model_dump(),
+                                    replaced=None if target == NEW_METRIC else target)
+                del ss["metric_check"]
+                ss.version += 1   # the tables above reload with the new metric in them
+                st.rerun()
+        if b.button("Discard"):
+            del ss["metric_check"]
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -312,9 +540,11 @@ def issues_frame(report) -> pd.DataFrame:
 def stage_cleaning() -> None:
     st.title("4. Checkpoint 2: approve the cleaning")
     report, v = ss.state.dq_report, ss.version
-    st.metric("Quality score before cleaning", f"{report.quality_score} / 100")
+    st.metric("Quality score before cleaning", f"{report.quality_score} / 100", help=term("quality_score"))
     st.subheader(f"Issues found ({len(report.issues)})")
     st.dataframe(issues_frame(report), hide_index=True, width="stretch")
+
+    user_steps, actions = issue_actions_section(report, v)
 
     st.subheader("Proposed cleaning steps")
     st.write(
@@ -323,7 +553,7 @@ def stage_cleaning() -> None:
         "goes through the same SQL guard. Rows changed is measured by code, as if the step ran alone on the raw table."
     )
     ok_key = lambda step: f"ok_{step.step_id}_{v}"
-    usable = [s for s in ss.state.steps if not s.error]
+    usable = [s for s in claude_steps() if not s.error]
 
     def set_all(value: bool) -> None:
         for s in usable:
@@ -333,7 +563,7 @@ def stage_cleaning() -> None:
     b1.button("Approve all steps", on_click=set_all, args=(True,), disabled=not usable)
     b2.button("Clear all", on_click=set_all, args=(False,), disabled=not usable)
 
-    for step in ss.state.steps:
+    for step in claude_steps():
         with st.container(border=True):
             head, switch = st.columns([4, 1])
             head.markdown(f"**{step.step_id}. {step.title}**  ·  table `{step.table}`  ·  fixes issues "
@@ -356,21 +586,93 @@ def stage_cleaning() -> None:
             st.write(f"Issue {n.issue_number}: {n.reason}")
 
     approved = {s.step_id for s in usable if ss.get(ok_key(s))}
-    skipped = [s.step_id for s in ss.state.steps if s.step_id not in approved]
-    st.write(f"**{len(approved)} of {len(ss.state.steps)} steps approved.**")
+    skipped = [s.step_id for s in claude_steps() if s.step_id not in approved]
+    st.write(f"**{len(approved)} of {len(claude_steps())} of Claude's steps approved"
+             + (f", plus {len(user_steps)} action(s) of your own.**" if user_steps else ".**"))
     if skipped:
         st.info(f"Steps {', '.join(skipped)} will be skipped. You can still apply them on the next screen, "
                 "or come back here.")
-    if st.button("Apply the approved steps", type="primary"):
-        for step in ss.state.steps:
+    ask_claude_box("Checkpoint 2: the cleaning", cleaning_page_text())
+
+    broken = [u.step_id for u in user_steps if u.error]
+    if broken:
+        st.warning(f"Your action(s) {', '.join(broken)} have an error and will be skipped until you fix them.")
+    signature = (sorted(approved), [(c.step_id, c.sql) for c in claude_steps()],
+                 [(u.step_id, u.sql) for u in user_steps if not u.error])
+    clicked = st.button("Apply the approved steps", type="primary")
+    decision = gate("cleaning", clicked, changed=signature != ss.get("applied_signature"))
+    if decision == "skip":
+        go_to("done")
+        st.rerun()
+    if decision == "go":
+        ss.applied_signature = signature
+        for step in claude_steps():
             if step.step_id in approved:
                 step.status = "edited" if step.sql != step.original_sql else "approved"
             else:
                 step.status = "rejected"
         with st.spinner("Building clean tables and re-running the quality checks..."):
-            orchestrator.apply_cleaning(ss.state)
-        ss.stage = "done"
+            orchestrator.apply_cleaning(ss.state, user_steps=[u for u in user_steps if not u.error],
+                                        issue_actions=actions)
+        if ss.state.plan is not None and not ss.state.plan_approved:
+            # The plan was kept: back to checkpoint 3 with your steps and instructions filled in.
+            ss.proposed_plan = ss.state.plan.model_copy(deep=True)
+            ss.version += 1
+            ss[f"additions_{ss.version}"] = analyst_items(ss.state.plan)
+            ss.stage = "plan"
+        else:
+            ss.stage = "done"
         st.rerun()
+
+
+def claude_steps() -> list:
+    """Claude's proposed steps (s1, s2, ...), without your own actions (u1, u2, ...)."""
+    return [s for s in ss.state.steps if not s.step_id.startswith("u")]
+
+
+def issue_actions_section(report, v: int) -> tuple[list, dict]:
+    """
+    Day 5: an action you pick for every issue, including ones Claude left alone.
+    Returns your actions as checked cleaning steps, and your choices (to pre-fill later).
+    """
+    st.subheader("Your action for each issue")
+    st.caption("Pick what happens to the rows each issue found. Code writes the SQL from the check that counted "
+               "them, so the action hits exactly those rows. Your actions run after Claude's steps below.")
+    covered = {n: s.step_id for s in claude_steps() for n in s.fixes_issues}
+    steps, chosen = [], {}
+    for n, issue in enumerate(report.issues, start=1):
+        options = actions_for(issue)
+        saved = ss.state.issue_actions.get(n, {})
+        with st.container(border=True):
+            left, right = st.columns([3, 2])
+            where = f"{issue.table}.{issue.column}" if issue.column else issue.table
+            left.markdown(f"**{n}. {issue.check.replace('_', ' ')}** in `{where}`: {issue.rows_affected:,} rows "
+                          f"({issue.pct_affected}%)  \n{issue.description}")
+            if n in covered:
+                left.caption(f"Claude's step {covered[n]} below already proposes a fix. Leave this as is unless "
+                             "you want something different.")
+            action = right.selectbox("Action", options, format_func=lambda a, i=issue: label_for(i, a),
+                                     index=options.index(saved.get("action", "leave")), key=f"act_{n}_{v}",
+                                     help="Exclude drops the rows. " + term("flag"))
+            if action == "leave":
+                continue
+            value = sql = None
+            if action == "fill":
+                value = right.text_input("Default value", saved.get("value", "Unknown"), key=f"fill_{n}_{v}")
+            if action == "sql":
+                profile = next(p for p in ss.state.profiles if p.table_name == issue.table)
+                start_sql = saved.get("sql") or action_sql(issue, "exclude", profile)
+                sql = st.text_area("Your SQL (reads from {input})", start_sql, key=f"usql_{n}_{v}", height=80)
+            step = build_step(n, issue, action, ss.state.profiles, value or "", sql, ss.state.db_path)
+            chosen[n] = {"action": action, "value": value, "sql": sql}
+            if step.error:
+                st.error(f"Code rejected this: {step.error}")
+            else:
+                verb = "flags" if action == "flag" else "changes"
+                st.caption(f"Impact preview: {verb} {step.rows_changed:,} of {step.rows_before:,} rows "
+                           f"({step.rows_before - step.rows_after:,} removed).  `{step.sql}`")
+            steps.append(step)
+    return steps, chosen
 
 
 # ---------------------------------------------------------------------------
@@ -400,10 +702,7 @@ def example_args(name: str, ctx: DatasetContext) -> dict:
 
 def back_to_cleaning() -> None:
     """Return to checkpoint 2 with each step's switch set the way you left it."""
-    for step in ss.state.steps:
-        ss[f"ok_{step.step_id}_{ss.version}"] = step.accepted
-    ss.state.plan, ss.state.plan_approved, ss.state.analysis = None, False, None  # now out of date
-    ss.stage = "cleaning"
+    go_to("cleaning")   # nothing is cleared yet: you are only warned if you then change something
     st.rerun()
 
 
@@ -471,6 +770,20 @@ def stage_done() -> None:
                 for s in result.sql:
                     st.code(s, language="sql")
 
+    st.subheader("Dashboard export")
+    st.write("An interactive HTML file for exploring the clean data: KPI cards, each metric over time and by each "
+             "dimension, with filters. Built by code from the approved metrics, so it costs nothing. It opens offline "
+             "and can be emailed.")
+    if st.button("Build the dashboard"):
+        with st.spinner("Adding up the clean tables..."):
+            try:
+                orchestrator.export_dashboard(state)
+            except ValueError as e:
+                st.error(str(e))
+    if state.dashboard_path is not None and state.dashboard_path.exists():
+        st.download_button("Download the dashboard (HTML)", data=state.dashboard_path.read_bytes(),
+                           file_name=f"dashboard_{state.run_id}.html", mime="text/html")
+
     st.divider()
     if st.button("Continue: ask a question", type="primary"):
         ss.stage = "ask"
@@ -487,8 +800,10 @@ def stage_ask() -> None:
              "before any analysis runs.")
     question = st.text_area("Your question", ss.get("question", DEMO_QUESTION), height=100)
     st.caption(f"Model: {ss.model_label}. Change it in the sidebar settings.")
-    if st.button("Propose an analysis plan", type="primary") and question.strip():
+    clicked = st.button("Propose an analysis plan", type="primary") and bool(question.strip())
+    if clicked:
         ss.question = question.strip()
+    if gate("plan", clicked, changed=True) == "go":
         ask_for_plan()
 
 
@@ -499,8 +814,10 @@ def ask_for_plan(feedback: str = "") -> None:
         except LLMError as e:
             st.error(str(e))
             st.stop()
+    previous = ss.get(f"additions_{ss.version}") or ss.get("last_additions", [])
     ss.proposed_plan = ss.state.plan.model_copy(deep=True)
     ss.version += 1
+    ss[f"additions_{ss.version}"] = list(previous)   # your own instructions carry over to the new plan
     ss.stage = "plan"
     st.rerun()
 
@@ -520,9 +837,12 @@ def fit_height(text: str, chars_per_line: int = 90) -> int:
 
 def stage_plan() -> None:
     st.title("7. Checkpoint 3: review the analysis plan")
-    st.write("This is what the agent intends to do. Edit, add or delete steps, then approve. The agent "
-             f"follows the plan with at most {config.MAX_TOOL_CALLS} tool calls, and every number it reports "
-             "is checked against the tool result it came from.")
+    st.write("This is what the agent intends to do. Edit, add or delete steps, then approve. The agent works "
+             "through your own instructions first, then the plan. Every number it reports is checked against the "
+             "tool result it came from.")
+    st.caption(f"Step cap: about {config.TOOL_CALLS_PER_ITEM} tool calls per step and per instruction of yours, plus "
+               f"{config.TOOL_CALLS_SPARE} spare, at most {config.MAX_TOOL_CALLS}. If it runs out, you can continue "
+               "from the findings page.", help=term("step_cap"))
     plan, v = ss.state.plan, ss.version
     # A text area grows downwards instead of scrolling sideways; size it to fit the text.
     restated = st.text_area("The question, as Claude understood it", plan.question, key=f"pq_{v}",
@@ -556,7 +876,21 @@ def stage_plan() -> None:
     notes = "\n".join(f"- {a}" for a in [*additions, ss.get(draft_key, "").strip()] if a)
     st.caption(f"Model: {ss.model_label}  ·  budget left: ${get_llm().remaining_usd:.2f}")
 
-    if st.button("Approve plan and run the analysis", type="primary"):
+    clicked = st.button("Approve plan and run the analysis", type="primary")
+    try:
+        candidate = AnalysisPlan(
+            question=restated.strip(), analyst_notes=notes,
+            steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
+                   for r in records(steps) if r.get("step")])
+        changed = not ss.state.plan_approved or candidate.model_dump() != ss.state.plan.model_dump()
+    except ValidationError:
+        changed = True
+    decision = gate("plan", clicked, changed)
+    if decision == "skip":
+        go_to("findings")
+        st.rerun()
+    if decision == "go":
+        ss.last_additions = list(additions)
         try:
             approved = AnalysisPlan(
                 question=restated.strip(), analyst_notes=notes,
@@ -582,6 +916,8 @@ def stage_plan() -> None:
             status.update(label=f"Finished: {run.message or run.stopped}", state="complete")
         ss.stage = "findings"
         st.rerun()
+
+    ask_claude_box("Checkpoint 3: the analysis plan", plan_page_text())
 
     with st.expander("Not happy? Ask Claude for a new plan with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. also look at delivery partners", key=f"pfb_{v}")
@@ -620,7 +956,7 @@ def show_kpis(kpis) -> None:
     st.caption(f"Key metrics, {kpis[0].period_b} vs {kpis[0].period_a} (computed by code from the semantic layer)")
     for col, k in zip(st.columns(len(kpis)), kpis):
         col.metric(k.metric, format_value(k.value_b, k.unit), help=k.description,
-                   delta=None if k.pct_change is None else f"{k.pct_change:+.2f}%")
+                   delta=None if k.pct_change is None else f"{k.pct_change:+.1f}%")
 
 
 def show_chart(spec, results, key: str) -> None:
@@ -629,10 +965,14 @@ def show_chart(spec, results, key: str) -> None:
     fig = build_figure(spec, result, unit_for(spec, result, ss.state.context))
     if fig is None:
         st.caption(spec.title)
-        st.dataframe(pd.DataFrame(chart_rows(spec, result)), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(formatted_rows(result, ss.state.context, chart_rows(spec, result))),
+                     hide_index=True, width="stretch")
     else:
-        st.plotly_chart(fig, width="stretch", key=key)
-    st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}).")
+        # theme=None: draw the chart exactly as our code styled it. Streamlit's own theme would
+        # otherwise override the fonts, colours and spacing (the report never had that problem).
+        st.plotly_chart(fig, width="stretch", key=key, theme=None, config=plotly_config(spec.title))
+    st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}). The camera icon above the chart "
+               "downloads it as a PNG.")
 
 
 def stage_findings() -> None:
@@ -642,11 +982,13 @@ def stage_findings() -> None:
     if run.plan.analyst_notes:
         st.caption("Your instructions to the agent:  \n" + run.plan.analyst_notes.replace("\n", "  \n"))
     c1, c2, c3 = st.columns(3)
-    c1.metric("Tool calls", f"{len(run.tool_calls)} / {config.MAX_TOOL_CALLS}")
+    c1.metric("Tool calls", f"{len(run.tool_calls)} / {run.cap}")
     c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")
     c3.metric("Model", run.model)
 
     show_kpis(ss.state.kpis)
+
+    show_continue(run)
 
     if run.result is None:
         st.warning(f"No findings were handed in. {run.message}")
@@ -657,14 +999,24 @@ def stage_findings() -> None:
         st.write(run.result.answer)
         for n, f in enumerate(run.result.findings, start=1):
             with st.container(border=True):
-                st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
+                st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
                 st.write(f.detail)
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
+                # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
+                # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
+                tables = finding_tables(f, run.results_by_id, ss.state.context)
+                for t in tables:
+                    st.markdown(table_html(t), unsafe_allow_html=True)
                 if f.numbers:
-                    st.dataframe(pd.DataFrame([{
-                        "number": r.value, "what": r.label, "from tool call": r.evidence,
-                        "traced": "no" if (n, str(r.value)) in problems else "yes",
-                    } for r in f.numbers]), hide_index=True, width="stretch")
+                    with st.expander("Show sources"):
+                        st.dataframe(pd.DataFrame([{
+                            "number": format_value(r.value, unit_from_label(r.label)), "what": r.label,
+                            "from tool call": r.evidence,
+                            "traced": "no" if (n, str(r.value)) in problems else "yes",
+                        } for r in f.numbers]), hide_index=True, width="stretch")
+                        if tables:
+                            st.caption("The table above was built by code from tool call(s) "
+                                       + ", ".join(sorted({c for t in tables for c in t.sources})) + ".")
                 for i in run.provenance:
                     if i.finding == n:
                         (st.error if i.severity == "error" else st.warning)(i.problem)
@@ -688,7 +1040,8 @@ def stage_findings() -> None:
             if call.result.summary:
                 st.json(call.result.summary)
             if call.result.rows:
-                st.dataframe(pd.DataFrame(call.result.rows), hide_index=True, width="stretch")
+                st.dataframe(pd.DataFrame(formatted_rows(call.result, ss.state.context)), hide_index=True,
+                             width="stretch")
             for sql in call.result.sql:
                 st.code(sql, language="sql")
 
@@ -696,13 +1049,60 @@ def stage_findings() -> None:
         st.caption(f"Read from runs/{ss.state.run_id}/log.jsonl. One row per event, oldest first.")
         st.dataframe(timeline(ss.state.logger.path), hide_index=True, width="stretch")
 
+    if run.result is not None and run.result.next_questions:
+        st.subheader("Investigate further")
+        st.caption("Start a follow-up from one of these. It goes back to step 6 with the question filled in; this "
+                   "analysis stays in the log.")
+        for i, question in enumerate(run.result.next_questions):
+            if st.button(f"Investigate: {question}", key=f"follow_{i}"):
+                ss.question = question
+                ss.state.logger.log("follow_up_started", question=question)
+                ss.stage = "ask"
+                st.rerun()
+
     st.divider()
-    b1, b2 = st.columns(2)
-    if run.result is not None and b1.button("Continue: draft the report", type="primary"):
-        ask_for_report()
+    b1, b2, b3 = st.columns(3)
+    has_report = ss.state.report_draft is not None and "proposed_report" in ss
+    if has_report and b3.button("Back to the report"):
+        go_to("report")
+        st.rerun()
+    label = "Draft a new report" if has_report else "Continue: draft the report"
+    clicked = run.result is not None and b1.button(label, type="primary")
+    if gate("findings", clicked, changed=True) == "go":
+        ask_for_report(ss.state.report_keep or None)
     if b2.button("Ask another question"):
         ss.stage = "ask"
         st.rerun()
+
+
+def show_continue(run) -> None:
+    """Day 5: when the agent ran out of tool calls, list what is unanswered and offer to continue."""
+    if not run.can_continue:
+        return
+    with st.container(border=True):
+        if run.unanswered:
+            st.markdown("**Still unanswered**  \n" + "\n".join(f"- {u}" for u in run.unanswered))
+        else:
+            st.markdown(f"**The analysis stopped early:** {run.message}")
+        extra = config.CONTINUE_TOOL_CALLS
+        estimate = estimate_continue_cost(run, extra)
+        if run.stopped == "budget":
+            st.info("The run's budget is used up. Raise the budget in the sidebar, then continue.")
+        if st.button(f"Continue with {extra} more tool calls (about ${estimate:.3f})", type="primary",
+                     help="Resumes the same conversation: earlier results are reused, not re-run. The budget cap "
+                          "still applies."):
+            with st.status("The agent is continuing...", expanded=True) as status:
+                def show(kind, info):
+                    if kind == "tool":
+                        line = f"{info['call_id']}: {info['name']}({json.dumps(info['args'])})"
+                        st.write(("✗ " + line + f" → {info['error']}") if info["error"] else ("✓ " + line))
+                orchestrator.continue_analysis(ss.state, get_llm(), extra, on_event=show)
+                try:
+                    orchestrator.propose_charts(ss.state, get_llm())
+                except LLMError as e:
+                    st.write(f"No charts: {e}")
+                status.update(label=f"Finished: {run.message or run.stopped}", state="complete")
+            st.rerun()
 
 
 def ask_for_report(keep: list[int] | None = None, feedback: str = "") -> None:
@@ -752,7 +1152,7 @@ def stage_report() -> None:
     for n, f in enumerate(run.result.findings, start=1):
         with st.container(border=True):
             head, switch = st.columns([4, 1])
-            head.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
+            head.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
             if switch.toggle("Include", value=n in state.report_keep, key=f"keep_{n}_{v}"):
                 keep.append(n)
             options = chart_options(n)
@@ -761,7 +1161,7 @@ def stage_report() -> None:
             if charts[n] is not None:
                 show_chart(charts[n], run.results_by_id, key=f"rchart_{n}_{v}")
 
-    st.subheader("The words")
+    st.subheader("The words", help=term("placeholder"))
     draft = state.report_draft
     title = st.text_input("Title", draft.title, key=f"rtitle_{v}")
     summary = st.text_area("Executive summary", draft.executive_summary, key=f"rsum_{v}",
@@ -803,8 +1203,17 @@ def stage_report() -> None:
     if ss.get("report_ready") and state.report_path is not None:
         st.success(f"Report built: {state.report_path.name} in runs/{state.run_id}/. Open it in a browser; "
                    "Ctrl+P (Cmd+P on a Mac) saves it as a PDF.")
-        st.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
+        d1, d2 = st.columns(2)
+        d1.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
                            file_name=f"report_{state.run_id}.html", mime="text/html")
+        if state.slides_path is not None:
+            d2.download_button("Export to PowerPoint (.pptx)", data=state.slides_path.read_bytes(),
+                               file_name=f"report_{state.run_id}.pptx",
+                               mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                               help="A title slide, a summary slide, then one slide per finding with its chart, "
+                                    "table and takeaway. The charts are real PowerPoint charts you can restyle.")
+
+    ask_claude_box("Checkpoint 4: the report", report_page_text())
 
     with st.expander("Not happy? Ask Claude for a new draft with your feedback"):
         feedback = st.text_area("Feedback", placeholder="e.g. lead with the delivery problem; shorter summary",
@@ -822,6 +1231,7 @@ def stage_report() -> None:
 # Main: draw the sidebar, then the current stage
 # ---------------------------------------------------------------------------
 
+ss.reached = max(ss.get("reached", 0), list(STAGES).index(ss.stage))
 sidebar()
 {"load": stage_load, "profile": stage_profile, "semantic": stage_semantic, "cleaning": stage_cleaning,
  "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings, "report": stage_report}[ss.stage]()

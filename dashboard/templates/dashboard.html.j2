@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+  :root { --text: #191919; --muted: #666666; --line: #e6e6e6; --bg: #ffffff; --panel: #f7f7f7;
+          --blue: #257de0; --red: #ec4647; }
+  * { box-sizing: border-box; }
+  body { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg);
+         margin: 0; padding: 24px 32px 48px; max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; padding: 14px 16px; margin: 18px 0 8px;
+             background: var(--panel); border: 1px solid var(--line); border-radius: 10px; position: sticky; top: 0; z-index: 5; }
+  .filters label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 4px; }
+  .filters select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #cfcfcf; border-radius: 6px;
+                    background: white; color: var(--text); min-width: 120px; }
+  .filters button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cfcfcf; border-radius: 6px;
+                    background: white; cursor: pointer; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi .name { font-size: 13px; color: var(--muted); }
+  .kpi .value { font-size: 26px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .kpi .small { font-size: 12px; color: var(--muted); }
+  .down { color: var(--red); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; }
+  .panel { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; overflow: hidden; }
+  table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  footer { margin-top: 36px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+</style>
+<script>{{ plotly_js | safe }}</script>
+</head>
+<body>
+<h1>{{ title }}</h1>
+<div class="muted">{{ summary }}</div>
+
+<div class="filters" id="filters">
+  <label>From <select id="from"></select></label>
+  <label>To <select id="to"></select></label>
+  <span id="dimfilters" style="display:contents"></span>
+  <button id="reset" type="button">Reset filters</button>
+</div>
+<div class="note" id="filternote"></div>
+
+<h2 id="kpititle">Key metrics</h2>
+<div class="kpis" id="kpis"></div>
+
+<h2>Each metric over time</h2>
+<div class="grid" id="trends"></div>
+
+<h2>By dimension
+  <select id="metricpick" style="font: inherit; font-size: 14px; margin-left: 8px; padding: 3px 6px;"></select></h2>
+<div class="note">Totals over the selected months. Each chart ignores its own filter, so you can see every value; values
+  outside the top 8 are grouped as "Other".</div>
+<div class="grid" id="breakdowns"></div>
+
+<h2>Table view</h2>
+<div id="table"></div>
+
+<footer>
+  Built by code from the clean tables and the approved semantic layer of run {{ run_id }}, {{ generated }}. No AI was
+  used to make this file. The page adds up a pre-computed summary table; averages are rebuilt exactly from sums and
+  counts; metrics that can't be added up (such as distinct counts) are shown for the whole data only.
+  {% if skipped %}Not included (on another table): {{ skipped | join(", ") }}.{% endif %}
+</footer>
+
+<script>
+const CUBE = {{ cube_json | safe }};
+const BLUE = "#257de0", TEXT = "#191919", MUTED = "#666666", GRID = "#e6e6e6";
+const ND = CUBE.dimensions.length;
+const state = { from: 0, to: CUBE.months.length - 1, filters: CUBE.dimensions.map(() => -1),
+                metric: (CUBE.metrics.find(m => m.kind !== "fixed") || {}).name };
+
+// --- numbers, written the same way as the report (97.4M, 9,203, -6.3%) ---
+function compact(v) {
+  if (v === null || v === undefined || isNaN(v)) return "n/a";
+  const sign = v < 0 ? "-" : "", a = Math.abs(v);
+  for (const [size, letter, div] of [[1e9, "B", 1e9], [1e6, "M", 1e6], [1e4, "K", 1e3]]) {
+    if (a >= size) { const s = a / div; return sign + (s < 1000 ? +s.toPrecision(3) : Math.round(s).toLocaleString("en-US")) + letter; }
+  }
+  return sign + (+a.toFixed(2)).toLocaleString("en-US");
+}
+function fmt(v, unit) { return unit === "percent" ? (v === null ? "n/a" : v.toFixed(1) + "%") : compact(v); }
+function monthName(m) { const [y, mo] = m.split("-").map(Number);
+  return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][mo - 1] + " " + y; }
+
+// --- adding up the cube ---
+const col = key => 1 + ND + CUBE.measures.indexOf(key);
+function rowsFor(monthFrom, monthTo, ignoreDim) {
+  return CUBE.rows.filter(r => r[0] >= monthFrom && r[0] <= monthTo &&
+    state.filters.every((f, d) => d === ignoreDim || f < 0 || r[1 + d] === f));
+}
+function total(metric, rows) {
+  if (metric.kind === "sum") { const c = col(metric.name); return rows.reduce((s, r) => s + r[c], 0); }
+  const cs = col(metric.name + "__sum"), cn = col(metric.name + "__n");
+  const n = rows.reduce((s, r) => s + r[cn], 0);
+  return n ? rows.reduce((s, r) => s + r[cs], 0) / n : null;
+}
+function monthValue(metric, i) {
+  if (metric.kind === "fixed") { const v = CUBE.fixed[metric.name][CUBE.months[i]]; return v === undefined ? null : v; }
+  return total(metric, rowsFor(i, i, -1));
+}
+const filtered = () => state.filters.some(f => f >= 0);
+
+// --- controls ---
+function option(value, text) { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; }
+function buildControls() {
+  for (const id of ["from", "to"]) {
+    const sel = document.getElementById(id);
+    CUBE.months.forEach((m, i) => sel.appendChild(option(i, monthName(m))));
+    sel.value = state[id];
+    sel.onchange = () => { state[id] = +sel.value; if (state.from > state.to) state[id === "from" ? "to" : "from"] = state[id]; draw(); };
+  }
+  const box = document.getElementById("dimfilters");
+  CUBE.dimensions.forEach((d, i) => {
+    const label = document.createElement("label"); label.textContent = d.label;
+    const sel = document.createElement("select"); sel.id = "dim" + i;
+    sel.appendChild(option(-1, "All"));
+    d.values.forEach((v, j) => sel.appendChild(option(j, v)));
+    sel.onchange = () => { state.filters[i] = +sel.value; draw(); };
+    label.appendChild(sel); box.appendChild(label);
+  });
+  const pick = document.getElementById("metricpick");
+  CUBE.metrics.filter(m => m.kind !== "fixed").forEach(m => pick.appendChild(option(m.name, m.label)));
+  pick.onchange = () => { state.metric = pick.value; draw(); };
+  document.getElementById("reset").onclick = () => {
+    state.from = 0; state.to = CUBE.months.length - 1; state.filters = state.filters.map(() => -1);
+    document.getElementById("from").value = state.from; document.getElementById("to").value = state.to;
+    CUBE.dimensions.forEach((d, i) => document.getElementById("dim" + i).value = -1); draw();
+  };
+}
+
+// --- drawing ---
+const layout = (title, extra) => Object.assign({
+  title: { text: title, font: { size: 14, color: TEXT }, x: 0, xanchor: "left" }, height: 300,
+  margin: { l: 50, r: 10, t: 40, b: 40 }, font: { family: "Inter, Segoe UI, Helvetica, Arial, sans-serif", size: 12, color: MUTED },
+  paper_bgcolor: "white", plot_bgcolor: "white", showlegend: false,
+  hoverlabel: { bgcolor: "white", bordercolor: GRID, font: { color: TEXT } },
+  xaxis: { showgrid: false, linecolor: GRID, type: "category" }, yaxis: { gridcolor: GRID, zerolinecolor: "#bdbdbd" },
+}, extra || {});
+const config = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["select2d", "lasso2d", "autoScale2d"],
+                 toImageButtonOptions: { format: "png", scale: 2 } };
+
+function chartBox(parent) {
+  // A bordered panel with a fixed-height plot area inside, so resizing never clips the axis labels.
+  const panel = document.createElement("div"); panel.className = "panel"; parent.appendChild(panel);
+  const div = document.createElement("div"); div.className = "plot"; div.style.height = "300px"; panel.appendChild(div);
+  return div;
+}
+
+function drawKpis() {
+  const i = state.to, box = document.getElementById("kpis"); box.innerHTML = "";
+  document.getElementById("kpititle").textContent = "Key metrics, " + monthName(CUBE.months[i]) +
+    (i > 0 ? " vs " + monthName(CUBE.months[i - 1]) : "");
+  for (const m of CUBE.metrics) {
+    const now = monthValue(m, i), before = i > 0 ? monthValue(m, i - 1) : null;
+    const pct = before ? 100 * (now - before) / Math.abs(before) : null;
+    const div = document.createElement("div"); div.className = "kpi"; div.title = m.description;
+    div.innerHTML = `<div class="name">${m.label}</div><div class="value">${fmt(now, m.unit)}</div>
+      <div class="small">was ${fmt(before, m.unit)}${pct === null ? "" : ` · <span class="${pct < 0 ? "down" : ""}">${pct > 0 ? "+" : ""}${pct.toFixed(1)}%</span>`}
+      ${m.kind === "fixed" && filtered() ? "<br>whole data: can't be filtered" : ""}</div>`;
+    box.appendChild(div);
+  }
+}
+
+function drawTrends() {
+  const box = document.getElementById("trends"); box.innerHTML = "";
+  const idx = []; for (let i = state.from; i <= state.to; i++) idx.push(i);
+  for (const m of CUBE.metrics) {
+    const div = chartBox(box);
+    const y = idx.map(i => monthValue(m, i));
+    Plotly.newPlot(div, [{ x: idx.map(i => monthName(CUBE.months[i])), y, type: "scatter", mode: "lines+markers",
+      line: { color: BLUE, width: 2 }, marker: { size: 8 }, customdata: y.map(v => fmt(v, m.unit)),
+      hovertemplate: "%{x}<br>%{customdata}<extra></extra>" }],
+      layout(m.label + (m.kind === "fixed" && filtered() ? " (whole data, not filtered)" : "")), config);
+  }
+}
+
+function drawBreakdowns() {
+  const box = document.getElementById("breakdowns"); box.innerHTML = "";
+  const m = CUBE.metrics.find(x => x.name === state.metric);
+  if (!m) { box.innerHTML = "<p class='note'>No metric here can be broken down.</p>"; return; }
+  CUBE.dimensions.forEach((d, di) => {
+    const rows = rowsFor(state.from, state.to, di);
+    const pairs = d.values.map((v, j) => [v, total(m, rows.filter(r => r[1 + di] === j))])
+                          .filter(p => p[1] !== null).sort((a, b) => b[1] - a[1]);
+    const div = chartBox(box);
+    Plotly.newPlot(div, [{ x: pairs.map(p => p[0]), y: pairs.map(p => p[1]), type: "bar",
+      marker: { color: pairs.map(p => state.filters[di] < 0 || d.values[state.filters[di]] === p[0] ? BLUE : "#a9cdf5") },
+      customdata: pairs.map(p => fmt(p[1], m.unit)), hovertemplate: "%{x}<br>%{customdata}<extra></extra>",
+      text: pairs.map(p => fmt(p[1], m.unit)), textposition: "outside", cliponaxis: false }],
+      layout(m.label + " by " + d.label.toLowerCase(), { barcornerradius: 4, bargap: 0.3 }), config);
+  });
+}
+
+function drawTable() {
+  let html = "<table><tr><th>Month</th>" + CUBE.metrics.map(m => `<th>${m.label}</th>`).join("") + "</tr>";
+  for (let i = state.to; i >= state.from; i--) {
+    html += `<tr><td>${monthName(CUBE.months[i])}</td>` + CUBE.metrics.map(m => `<td>${fmt(monthValue(m, i), m.unit)}</td>`).join("") + "</tr>";
+  }
+  document.getElementById("table").innerHTML = html + "</table>";
+}
+
+function draw() {
+  const active = CUBE.dimensions.map((d, i) => state.filters[i] >= 0 ? `${d.label}: ${d.values[state.filters[i]]}` : null).filter(Boolean);
+  document.getElementById("filternote").textContent = active.length ? "Filtered to " + active.join(", ") + "." : "";
+  drawKpis(); drawTrends(); drawBreakdowns(); drawTable();
+  // The grid settles its column widths after the first chart is drawn; fit every chart to its panel.
+  requestAnimationFrame(() => document.querySelectorAll(".plot").forEach(d => d.data && Plotly.Plots.resize(d)));
+}
+buildControls(); draw();
+</script>
+</body>
+</html>
