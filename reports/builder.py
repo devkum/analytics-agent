@@ -26,7 +26,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
 from core.formatting import format_value, unit_from_label
-from dashboard.charts import build_figure, chart_rows, unit_for
+from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from schemas.report import ChartSpec, ReportDraft
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -44,7 +44,7 @@ def chart_html(spec: ChartSpec, results: dict, context, first: bool) -> str:
                        for r in rows)
         return f"<p class='chart-title'>{escape(spec.title)}</p><table class='data'><tr>{head}</tr>{body}</table>"
     return fig.to_html(full_html=False, include_plotlyjs=True if first else False,
-                       config={"displaylogo": False, "responsive": True})
+                       config=plotly_config(spec.title))
 
 
 def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: list[int],
@@ -84,7 +84,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
         question=run.question, run_id=state.run_id, model=run.model, approved_by=approved_by,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
         kpis=[{"metric": k.metric, "value": format_value(k.value_b, k.unit), "previous": format_value(k.value_a, k.unit),
-               "change": None if k.pct_change is None else f"{k.pct_change:+.2f}%",
+               "change": None if k.pct_change is None else f"{k.pct_change:+.1f}%",
                "down": (k.pct_change or 0) < 0, "period_a": k.period_a, "period_b": k.period_b}
               for k in state.kpis],
         findings=findings, dropped=len(run.result.findings) - len(keep),

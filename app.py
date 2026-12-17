@@ -37,11 +37,12 @@ from pydantic import ValidationError
 import config
 import orchestrator
 from core import cleaning
-from core.formatting import format_value
+from core.formatting import format_value, unit_from_label
 from agents.report_agent import check_draft, fill
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
-from dashboard.charts import build_figure, chart_rows, unit_for
+from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
+from dashboard.tables import formatted_rows
 from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
@@ -620,7 +621,7 @@ def show_kpis(kpis) -> None:
     st.caption(f"Key metrics, {kpis[0].period_b} vs {kpis[0].period_a} (computed by code from the semantic layer)")
     for col, k in zip(st.columns(len(kpis)), kpis):
         col.metric(k.metric, format_value(k.value_b, k.unit), help=k.description,
-                   delta=None if k.pct_change is None else f"{k.pct_change:+.2f}%")
+                   delta=None if k.pct_change is None else f"{k.pct_change:+.1f}%")
 
 
 def show_chart(spec, results, key: str) -> None:
@@ -629,10 +630,14 @@ def show_chart(spec, results, key: str) -> None:
     fig = build_figure(spec, result, unit_for(spec, result, ss.state.context))
     if fig is None:
         st.caption(spec.title)
-        st.dataframe(pd.DataFrame(chart_rows(spec, result)), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(formatted_rows(result, ss.state.context, chart_rows(spec, result))),
+                     hide_index=True, width="stretch")
     else:
-        st.plotly_chart(fig, width="stretch", key=key)
-    st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}).")
+        # theme=None: draw the chart exactly as our code styled it. Streamlit's own theme would
+        # otherwise override the fonts, colours and spacing (the report never had that problem).
+        st.plotly_chart(fig, width="stretch", key=key, theme=None, config=plotly_config(spec.title))
+    st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}). The camera icon above the chart "
+               "downloads it as a PNG.")
 
 
 def stage_findings() -> None:
@@ -662,7 +667,7 @@ def stage_findings() -> None:
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
                 if f.numbers:
                     st.dataframe(pd.DataFrame([{
-                        "number": r.value, "what": r.label, "from tool call": r.evidence,
+                        "number": format_value(r.value, unit_from_label(r.label)), "what": r.label, "from tool call": r.evidence,
                         "traced": "no" if (n, str(r.value)) in problems else "yes",
                     } for r in f.numbers]), hide_index=True, width="stretch")
                 for i in run.provenance:
@@ -688,7 +693,8 @@ def stage_findings() -> None:
             if call.result.summary:
                 st.json(call.result.summary)
             if call.result.rows:
-                st.dataframe(pd.DataFrame(call.result.rows), hide_index=True, width="stretch")
+                st.dataframe(pd.DataFrame(formatted_rows(call.result, ss.state.context)), hide_index=True,
+                             width="stretch")
             for sql in call.result.sql:
                 st.code(sql, language="sql")
 
