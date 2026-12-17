@@ -596,6 +596,23 @@ def stage_plan() -> None:
 CONFIDENCE = {"established": "Established", "likely": "Likely", "not_established": "Not established"}
 
 
+def timeline(log_path) -> pd.DataFrame:
+    """The run log as a table: when, what happened, and the details that matter most for each event."""
+    rows = []
+    for line in log_path.read_text(encoding="utf-8").splitlines():
+        e = json.loads(line)
+        what = e.get("stage") or e.get("tool") or e.get("checkpoint") or e.get("table") or ""
+        detail = ""
+        if e["event"] == "llm_call":
+            detail = f"{e.get('model')}, ${e.get('est_cost_usd', 0):.4f}, {e.get('seconds')}s"
+        elif e["event"] == "tool_call":
+            detail = e.get("error") or f"{e.get('row_count')} rows, {e.get('seconds')}s"
+        elif e["event"] == "checkpoint_approved":
+            detail = "auto-approved" if e.get("auto_approved") else ("approved with edits" if e.get("edited") else "approved")
+        rows.append({"time": e["time"][11:19], "event": e["event"], "what": what, "detail": detail})
+    return pd.DataFrame(rows)
+
+
 def show_kpis(kpis) -> None:
     """The KPI row: each metric in the latest complete month, with the change from the month before."""
     if not kpis:
@@ -674,6 +691,10 @@ def stage_findings() -> None:
                 st.dataframe(pd.DataFrame(call.result.rows), hide_index=True, width="stretch")
             for sql in call.result.sql:
                 st.code(sql, language="sql")
+
+    with st.expander("Run timeline: everything that happened in this run, from the log"):
+        st.caption(f"Read from runs/{ss.state.run_id}/log.jsonl. One row per event, oldest first.")
+        st.dataframe(timeline(ss.state.logger.path), hide_index=True, width="stretch")
 
     st.divider()
     b1, b2 = st.columns(2)
