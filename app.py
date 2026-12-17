@@ -17,6 +17,12 @@ The page moves through stages, stored in st.session_state.stage:
   semantic  CHECKPOINT 1: review and edit the semantic layer, then approve
   cleaning  CHECKPOINT 2: review each cleaning step, edit its SQL, approve or reject
   done      clean tables built: before/after quality, revert steps, try the tools
+  ask       (Day 3) type a business question
+  plan      CHECKPOINT 3: review and edit the analysis plan, then run the agent
+  findings  (Day 3) the answer, findings with traced numbers, and every tool call
+
+The sidebar has the Day 3 cost controls: which model runs the analysis, the
+budget cap for the run, and a live cost meter.
 """
 
 import json
@@ -29,6 +35,7 @@ import config
 import orchestrator
 from core import cleaning
 from core.llm import LLM, LLMError
+from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
 from tools.registry import TOOLS, run_tool
@@ -37,6 +44,10 @@ st.set_page_config(page_title="Analytics Agent", layout="wide")
 ss = st.session_state
 ss.setdefault("stage", "load")
 ss.setdefault("version", 0)  # bumped whenever Claude makes a new proposal, so the edit tables reset
+ss.setdefault("model_label", next(iter(config.MODEL_CHOICES)))  # Sonnet by default
+ss.setdefault("budget", config.RUN_BUDGET_USD)
+DEMO_QUESTION = ("Why did revenue decline in November compared with October, "
+                 "and which cities and product categories drove it?")
 
 
 # ---------------------------------------------------------------------------
@@ -44,16 +55,24 @@ ss.setdefault("version", 0)  # bumped whenever Claude makes a new proposal, so t
 # ---------------------------------------------------------------------------
 
 def get_llm():
-    """The Claude connection for this run. (Tests put a fake Claude in ss.test_llm.)"""
+    """The Claude connection for this run, with the budget from the settings. (Tests put a fake in ss.test_llm.)"""
     if "test_llm" in ss:
-        return ss.test_llm
-    if ss.get("llm") is None:
-        try:
-            ss.llm = LLM(logger=ss.state.logger)
-        except LLMError as e:
-            st.error(str(e))
-            st.stop()
-    return ss.llm
+        llm = ss.test_llm
+    else:
+        if ss.get("llm") is None:
+            try:
+                ss.llm = LLM(logger=ss.state.logger)
+            except LLMError as e:
+                st.error(str(e))
+                st.stop()
+        llm = ss.llm
+    llm.budget_usd = ss.budget
+    return llm
+
+
+def analysis_model() -> str:
+    """The model picked in the sidebar for the plan and the agent loop."""
+    return config.MODEL_CHOICES[ss.model_label]
 
 
 def records(df: pd.DataFrame) -> list[dict]:
@@ -73,25 +92,41 @@ def show_check(check) -> None:
         st.success("Code checked every table, column, join, metric and date rule: no errors.")
 
 
+STAGES = {
+    "load": "1. Load data", "profile": "2. Profile", "semantic": "3. Semantic layer (checkpoint 1)",
+    "cleaning": "4. Cleaning (checkpoint 2)", "done": "5. Clean data and tools", "ask": "6. Ask a question",
+    "plan": "7. Analysis plan (checkpoint 3)", "findings": "8. Findings",
+}
+
+
 def sidebar() -> None:
     with st.sidebar:
         st.header("Analytics Agent")
         st.caption("The AI explains and chooses. Code calculates and checks.")
-        stages = ["load", "profile", "semantic", "cleaning", "done"]
-        labels = ["1. Load data", "2. Profile", "3. Semantic layer (checkpoint 1)",
-                  "4. Cleaning (checkpoint 2)", "5. Clean data and tools"]
-        for key, label in zip(stages, labels):
+        for key, label in STAGES.items():
             st.markdown(f"**→ {label}**" if key == ss.stage else label)
+
+        st.divider()
+        st.subheader("Settings")
+        st.selectbox("Model for the analysis", list(config.MODEL_CHOICES), key="model_label",
+                     help="Used for the analysis plan and the agent loop. The one-shot steps always use Haiku.")
+        st.number_input("Budget for this run (US$)", min_value=0.05, max_value=10.0, step=0.25, key="budget",
+                        help="At 80% the agent is told to wrap up; at 100% no more calls are made.")
+
         if "state" in ss:
             st.divider()
-            st.caption(f"Run: {ss.state.run_id}")
+            st.subheader("Cost meter")
             llm = ss.get("test_llm") or ss.get("llm")
-            if llm is not None:
-                st.caption(f"Claude cost so far: ${llm.total_cost_usd:.4f}")
-            st.caption(f"Log: runs/{ss.state.run_id}/log.jsonl")
+            spent = llm.total_cost_usd if llm is not None else 0.0
+            st.progress(min(spent / ss.budget, 1.0), text=f"${spent:.4f} of ${ss.budget:.2f} spent")
+            if llm is not None and llm.cost_by_stage:
+                st.caption("  \n".join(f"{stage}: ${cost:.4f}" for stage, cost in llm.cost_by_stage.items()))
+                if llm.saved_by_cache_usd:
+                    st.caption(f"Prompt caching saved ${llm.saved_by_cache_usd:.4f}")
+            st.caption(f"Run: {ss.state.run_id}  \nLog: runs/{ss.state.run_id}/log.jsonl")
         if st.button("Start over"):
             for key in list(ss.keys()):
-                if key != "test_llm":
+                if key not in ("test_llm", "model_label", "budget"):
                     del ss[key]
             st.rerun()
 
@@ -388,11 +423,149 @@ def stage_done() -> None:
                 for s in result.sql:
                     st.code(s, language="sql")
 
+    st.divider()
+    if st.button("Continue: ask a question", type="primary"):
+        ss.stage = "ask"
+        st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Stage 6: ask a question
+# ---------------------------------------------------------------------------
+
+def stage_ask() -> None:
+    st.title("6. Ask a question")
+    st.write("Ask about the clean data in plain English. Claude first proposes a plan, which you can edit "
+             "before any analysis runs.")
+    question = st.text_area("Your question", ss.get("question", DEMO_QUESTION), height=100)
+    st.caption(f"Model: {ss.model_label}. Change it in the sidebar settings.")
+    if st.button("Propose an analysis plan", type="primary") and question.strip():
+        ss.question = question.strip()
+        ask_for_plan()
+
+
+def ask_for_plan(feedback: str = "") -> None:
+    with st.spinner("Claude is planning the analysis..."):
+        try:
+            orchestrator.propose_plan(ss.state, get_llm(), ss.question, analysis_model(), feedback)
+        except LLMError as e:
+            st.error(str(e))
+            st.stop()
+    ss.proposed_plan = ss.state.plan.model_copy(deep=True)
+    ss.version += 1
+    ss.stage = "plan"
+    st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Stage 7: checkpoint 3, the analysis plan
+# ---------------------------------------------------------------------------
+
+def stage_plan() -> None:
+    st.title("7. Checkpoint 3: review the analysis plan")
+    st.write("This is what the agent intends to do. Edit, add or delete steps, then approve. The agent "
+             f"follows the plan with at most {config.MAX_TOOL_CALLS} tool calls, and every number it reports "
+             "is checked against the tool result it came from.")
+    plan, v = ss.state.plan, ss.version
+    restated = st.text_input("The question, as Claude understood it", plan.question, key=f"pq_{v}")
+    steps = st.data_editor(
+        pd.DataFrame([s.model_dump() for s in plan.steps]), key=f"steps_{v}", num_rows="dynamic",
+        hide_index=False, width="stretch",
+        column_config={"step": st.column_config.TextColumn(width="large"),
+                       "tool": st.column_config.SelectboxColumn(options=list(TOOLS), required=True)},
+    )
+    st.caption(f"Model: {ss.model_label}  ·  budget left: ${get_llm().remaining_usd:.2f}")
+
+    if st.button("Approve plan and run the analysis", type="primary"):
+        try:
+            approved = AnalysisPlan(question=restated, steps=records(steps))
+            orchestrator.approve_plan(ss.state, ss.proposed_plan, approved)
+        except (ValidationError, ValueError) as e:
+            st.error(f"The plan isn't complete: {e}")
+            st.stop()
+        with st.status("The agent is working...", expanded=True) as status:
+            def show(kind, info):
+                if kind == "tool":
+                    line = f"{info['call_id']}: {info['name']}({json.dumps(info['args'])})"
+                    st.write(("✗ " + line + f" → {info['error']}") if info["error"] else ("✓ " + line))
+            run = orchestrator.run_analysis(ss.state, get_llm(), analysis_model(), on_event=show)
+            status.update(label=f"Finished: {run.message or run.stopped}", state="complete")
+        ss.stage = "findings"
+        st.rerun()
+
+    with st.expander("Not happy? Ask Claude for a new plan with your feedback"):
+        feedback = st.text_area("Feedback", placeholder="e.g. also look at delivery partners", key=f"pfb_{v}")
+        if st.button("Ask for a new plan") and feedback.strip():
+            ask_for_plan(feedback)
+
+
+# ---------------------------------------------------------------------------
+# Stage 8: findings
+# ---------------------------------------------------------------------------
+
+CONFIDENCE = {"established": "Established", "likely": "Likely", "not_established": "Not established"}
+
+
+def stage_findings() -> None:
+    run = ss.state.analysis
+    st.title("8. Findings")
+    st.caption(f"Question: {run.question}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Tool calls", f"{len(run.tool_calls)} / {config.MAX_TOOL_CALLS}")
+    c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")
+    c3.metric("Model", run.model)
+
+    if run.result is None:
+        st.warning(f"No findings were handed in. {run.message}")
+    else:
+        errors = [i for i in run.provenance if i.severity == "error"]
+        (st.success if not run.provenance else st.warning if not errors else st.error)(run.message)
+        st.subheader("Answer")
+        st.write(run.result.answer)
+        for n, f in enumerate(run.result.findings, start=1):
+            with st.container(border=True):
+                st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
+                st.write(f.detail)
+                problems = {(i.finding, str(i.value)) for i in run.provenance}
+                if f.numbers:
+                    st.dataframe(pd.DataFrame([{
+                        "number": r.value, "what": r.label, "from tool call": r.evidence,
+                        "traced": "no" if (n, str(r.value)) in problems else "yes",
+                    } for r in f.numbers]), hide_index=True, width="stretch")
+                for i in run.provenance:
+                    if i.finding == n:
+                        (st.error if i.severity == "error" else st.warning)(i.problem)
+        for title, items in [("Caveats", run.result.caveats), ("What the data can't tell us", run.result.not_established),
+                             ("Worth investigating next", run.result.next_questions)]:
+            if items:
+                st.subheader(title)
+                st.markdown("\n".join(f"- {x}" for x in items))
+
+    st.subheader("How this was computed")
+    st.caption("Every tool call the agent made, with the full result and the SQL that produced it.")
+    for call in run.tool_calls:
+        with st.expander(f"{call.call_id}: {call.name}" + ("  (failed)" if call.result.error else "")):
+            if call.reason:
+                st.caption(f"Claude: {call.reason}")
+            st.json(call.args)
+            if call.result.error:
+                st.error(call.result.error)
+            if call.result.summary:
+                st.json(call.result.summary)
+            if call.result.rows:
+                st.dataframe(pd.DataFrame(call.result.rows), hide_index=True, width="stretch")
+            for sql in call.result.sql:
+                st.code(sql, language="sql")
+
+    if st.button("Ask another question", type="primary"):
+        ss.stage = "ask"
+        st.rerun()
+
 
 # ---------------------------------------------------------------------------
 # Main: draw the sidebar, then the current stage
 # ---------------------------------------------------------------------------
 
 sidebar()
-{"load": stage_load, "profile": stage_profile, "semantic": stage_semantic,
- "cleaning": stage_cleaning, "done": stage_done}[ss.stage]()
+{"load": stage_load, "profile": stage_profile, "semantic": stage_semantic, "cleaning": stage_cleaning,
+ "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings}[ss.stage]()

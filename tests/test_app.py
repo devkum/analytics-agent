@@ -6,12 +6,14 @@ buttons and tick boxes like a user would. This checks every stage renders
 and the checkpoints work, without spending anything on the API.
 """
 
+import json
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
 import config
 from data.generate_ecommerce import generate
-from tests.fakes import FakeLLM
+from tests.fakes import FakeLLM, text, tool
 from tests.test_pipeline import CLEANING, ECOMMERCE_CONTEXT
 
 
@@ -21,6 +23,27 @@ def click(at, label):
     assert not at.exception, at.exception
 
 
+PLAN = {"question": "How did revenue change from 2026-10 to 2026-11, and which cities drove it?",
+        "steps": [{"step": "Size the change", "tool": "compare_periods"},
+                  {"step": "Split it by city", "tool": "breakdown_by"}]}
+COMPARE = {"metric": "revenue", "period_a": "2026-10", "period_b": "2026-11"}
+
+
+def submit_from_result(messages):
+    """A scripted Claude turn that reads t1's real result and cites its numbers correctly."""
+    t1 = json.loads(messages[-1]["content"][0]["content"])
+    change = t1["summary"]["pct_change"]
+    return [tool("submit_findings", {
+        "answer": "Revenue fell in November.", "caveats": [], "not_established": [], "next_questions": [],
+        "findings": [{"headline": f"Revenue changed by {change}%.", "detail": "",
+                      "numbers": [{"value": change, "label": "change %", "evidence": "t1"}],
+                      "confidence": "established"}],
+    })]
+
+
+AGENT_TURNS = [[text("Sizing the change."), tool("compare_periods", COMPARE)], submit_from_result]
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     raw = tmp_path / "raw"
@@ -28,11 +51,12 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RAW_DATA_DIR", raw)
     monkeypatch.setattr(config, "RUNS_DIR", tmp_path / "runs")
     at = AppTest.from_file("../app.py", default_timeout=120)
-    at.session_state["test_llm"] = FakeLLM([
+    at.session_state["test_llm"] = FakeLLM(answers=[
         ECOMMERCE_CONTEXT,
         {"items": [{"issue_number": n, "explanation": "Explained."} for n in range(1, 40)]},
         CLEANING,
-    ])
+        PLAN,
+    ], turns=AGENT_TURNS)
     at.run()
     return at
 
@@ -68,3 +92,26 @@ def test_click_through_every_stage(app):
     revert.click()
     at.run()
     assert at.session_state["state"].steps[0].status == "reverted"
+
+
+def test_question_plan_and_findings(app):
+    at = app
+    click(at, "Use the demo e-commerce data")
+    click(at, "Ask Claude to propose the semantic layer")
+    click(at, "Approve and continue")
+    click(at, "Apply the approved steps")
+    click(at, "Continue: ask a question")
+    assert at.title[0].value == "6. Ask a question"
+
+    at.selectbox(key="model_label").set_value("Haiku 5.5 (about 20x cheaper)")
+    at.run()
+    click(at, "Propose an analysis plan")
+    assert "Checkpoint 3" in at.title[0].value
+
+    click(at, "Approve plan and run the analysis")
+    assert at.title[0].value == "8. Findings"
+    run = at.session_state["state"].analysis
+    assert run.stopped == "submitted" and run.provenance == []
+    assert run.model == "claude-haiku-5-5"            # the sidebar switch reached the agent
+    assert run.result.findings[0].numbers[0].value < 0  # the planted November drop
+    assert any("Every number was traced" in s.value for s in at.success)
