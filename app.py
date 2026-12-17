@@ -19,7 +19,10 @@ The page moves through stages, stored in st.session_state.stage:
   done      clean tables built: before/after quality, revert steps, try the tools
   ask       (Day 3) type a business question
   plan      CHECKPOINT 3: review and edit the analysis plan, then run the agent
-  findings  (Day 3) the answer, findings with traced numbers, and every tool call
+  findings  (Day 3) the answer, findings with traced numbers, and every tool call;
+            (Day 4) the KPI row and a chart under each finding
+  report    CHECKPOINT 4: keep or drop findings, pick charts, edit the report's words,
+            then build and download the HTML report
 
 The sidebar has the Day 3 cost controls: which model runs the analysis, the
 budget cap for the run, and a live cost meter.
@@ -35,11 +38,14 @@ import config
 import orchestrator
 from core import cleaning
 from core.formatting import format_value
+from agents.report_agent import check_draft, fill
+from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, unit_for
 from schemas.analysis import AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
+from schemas.report import ReportDraft
 from tools.registry import TOOLS, run_tool
 
 st.set_page_config(page_title="Analytics Agent", layout="wide")
@@ -101,6 +107,7 @@ STAGES = {
     "load": "1. Load data", "profile": "2. Profile", "semantic": "3. Semantic layer (checkpoint 1)",
     "cleaning": "4. Cleaning (checkpoint 2)", "done": "5. Clean data and tools", "ask": "6. Ask a question",
     "plan": "7. Analysis plan (checkpoint 3)", "findings": "8. Findings",
+    "report": "9. Report (checkpoint 4)",
 }
 
 
@@ -668,8 +675,125 @@ def stage_findings() -> None:
             for sql in call.result.sql:
                 st.code(sql, language="sql")
 
-    if st.button("Ask another question", type="primary"):
+    st.divider()
+    b1, b2 = st.columns(2)
+    if run.result is not None and b1.button("Continue: draft the report", type="primary"):
+        ask_for_report()
+    if b2.button("Ask another question"):
         ss.stage = "ask"
+        st.rerun()
+
+
+def ask_for_report(keep: list[int] | None = None, feedback: str = "") -> None:
+    with st.spinner("Claude is drafting the report; code is filling in the numbers..."):
+        try:
+            orchestrator.draft_report(ss.state, get_llm(), keep, feedback)
+        except LLMError as e:
+            st.error(str(e))
+            st.stop()
+    ss.proposed_report = ss.state.report_draft.model_copy(deep=True)
+    ss.version += 1
+    ss.stage = "report"
+    st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Stage 9: checkpoint 4, the report
+# ---------------------------------------------------------------------------
+
+NO_CHART = "No chart"
+
+
+def chart_options(n: int) -> dict:
+    """The charts you can pick for finding n: Claude's pick first, then code's default for each cited result."""
+    run = ss.state.analysis
+    options = {}
+    if n in ss.state.charts:
+        options[f"Claude's pick: {ss.state.charts[n].title}"] = ss.state.charts[n]
+    for spec in candidate_specs(run.result, n, run.results_by_id):
+        label = f"{spec.chart_type.title()} of {spec.source} ({run.results_by_id[spec.source].tool})"
+        if spec != ss.state.charts.get(n):
+            options[label] = spec
+    options[NO_CHART] = None
+    return options
+
+
+def stage_report() -> None:
+    state, v = ss.state, ss.version
+    run = state.analysis
+    st.title("9. Checkpoint 4: review the report")
+    st.write("You are accountable for what goes to management. Drop any finding you don't stand behind, pick "
+             "the chart for each one, and edit the words. Numbers are written as placeholders like {n3}: code "
+             "fills them in from the traced numbers list, so the report can't contain a number nobody computed.")
+
+    st.subheader("Findings")
+    keep, charts = [], {}
+    for n, f in enumerate(run.result.findings, start=1):
+        with st.container(border=True):
+            head, switch = st.columns([4, 1])
+            head.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_")
+            if switch.toggle("Include", value=n in state.report_keep, key=f"keep_{n}_{v}"):
+                keep.append(n)
+            options = chart_options(n)
+            choice = st.selectbox("Chart", list(options), key=f"chartpick_{n}_{v}")
+            charts[n] = options[choice]
+            if charts[n] is not None:
+                show_chart(charts[n], run.results_by_id, key=f"rchart_{n}_{v}")
+
+    st.subheader("The words")
+    draft = state.report_draft
+    title = st.text_input("Title", draft.title, key=f"rtitle_{v}")
+    summary = st.text_area("Executive summary", draft.executive_summary, key=f"rsum_{v}",
+                           height=fit_height(draft.executive_summary))
+    recs_text = st.text_area("Recommendations (one per line)", "\n".join(draft.recommendations), key=f"rrecs_{v}",
+                             height=fit_height(" ".join(draft.recommendations)) + 26 * len(draft.recommendations))
+    edited = ReportDraft(title=title.strip(), executive_summary=summary.strip(),
+                         recommendations=[r.strip() for r in recs_text.splitlines() if r.strip()])
+
+    numbers = state.report_numbers
+    st.markdown("**Preview with the numbers filled in**")
+    with st.container(border=True):
+        st.markdown(f"**{fill(edited.title, numbers)}**")
+        st.write(fill(edited.executive_summary, numbers))
+        st.markdown("\n".join(f"- {fill(r, numbers)}" for r in edited.recommendations))
+    problems = check_draft(edited, numbers)
+    for p in problems:
+        st.warning(p)
+    if not problems:
+        st.success("Code checked the words: every number is a placeholder from the traced numbers list.")
+    with st.expander(f"Numbers list ({len(numbers)}): what each placeholder stands for"):
+        st.dataframe(pd.DataFrame([{"placeholder": f"{{{x.key}}}", "shows as": x.display, "what": x.label,
+                                    "from": x.source} for x in numbers]), hide_index=True, width="stretch")
+    if set(keep) != set(state.report_keep):
+        st.info("You changed which findings are included. The words were written for the earlier selection; "
+                "ask for a new draft below if they no longer fit.")
+
+    if st.button("Approve and build the report", type="primary"):
+        try:
+            llm = get_llm()
+            path = orchestrator.approve_report(state, ss.proposed_report, edited, keep, charts,
+                                               cost_usd=llm.total_cost_usd)
+        except ValueError as e:
+            st.error(str(e))
+            st.stop()
+        ss.report_ready = str(path)
+        st.rerun()
+
+    if ss.get("report_ready") and state.report_path is not None:
+        st.success(f"Report built: {state.report_path.name} in runs/{state.run_id}/. Open it in a browser; "
+                   "Ctrl+P (Cmd+P on a Mac) saves it as a PDF.")
+        st.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
+                           file_name=f"report_{state.run_id}.html", mime="text/html")
+
+    with st.expander("Not happy? Ask Claude for a new draft with your feedback"):
+        feedback = st.text_area("Feedback", placeholder="e.g. lead with the delivery problem; shorter summary",
+                                key=f"rfb_{v}")
+        if st.button("Ask for a new draft"):
+            ss.report_ready = None
+            ask_for_report(keep or None, feedback.strip())
+
+    if st.button("Back to the findings"):
+        ss.stage = "findings"
         st.rerun()
 
 
@@ -679,4 +803,4 @@ def stage_findings() -> None:
 
 sidebar()
 {"load": stage_load, "profile": stage_profile, "semantic": stage_semantic, "cleaning": stage_cleaning,
- "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings}[ss.stage]()
+ "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings, "report": stage_report}[ss.stage]()
