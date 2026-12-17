@@ -204,7 +204,8 @@ def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
     metric = {"name": "cancelled_orders", "description": "Orders that were cancelled", "table": "orders",
               "expression": "COUNT(*)", "filter": "status = 'cancelled'", "unit": "count", "additive": True}
     at.session_state["test_llm"] = FakeLLM(answers=[
-        ECOMMERCE_CONTEXT, {"verdict": "feasible", "explanation": "Uses the status column.", "metric": metric}])
+        ECOMMERCE_CONTEXT, {"verdict": "feasible", "explanation": "Uses the status column.", "metric": metric},
+        {"answer": "Yes: revenue for each city adds up to the total."}])
     at.run()
     click(at, "Use the demo e-commerce data")
     click(at, "Ask Claude to propose the semantic layer")
@@ -216,3 +217,11 @@ def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
     names = [m.name for m in at.session_state["state"].context.metrics]
     assert names[-1] == "cancelled_orders"
     assert at.session_state["state"].context_check.ok                 # the semantic checks ran again
+
+    # The read-only Ask Claude box: the answer appears, and nothing in the semantic layer changed.
+    before = at.session_state["state"].context.model_dump()
+    next(t for t in at.text_input if t.label == "Your question").input("Is revenue additive?")
+    click(at, "Ask")
+    assert any("adds up to the total" in m.value for m in at.markdown)
+    assert at.session_state["state"].context.model_dump() == before
+    assert at.session_state["test_llm"].stages[-1] == "ask_claude"
