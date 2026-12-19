@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from core.formatting import format_value, unit_from_label
 from core.llm import load_prompt
 from core.provenance import text_numbers
+from core.writing import style_problems
 from dashboard.kpis import KPI
 from schemas.analysis import AnalysisResult, ProvenanceIssue
 from schemas.report import ReportDraft
@@ -77,12 +78,13 @@ def check_text(text: str, numbers: list[ReportNumber]) -> list[str]:
     problems = [f"{{{key}}} is not in the numbers list." for key in PLACEHOLDER.findall(text) if key not in known]
     for written, _, _ in text_numbers(PLACEHOLDER.sub(" ", text)):
         problems.append(f"'{written}' was typed as digits instead of a placeholder, so it isn't traced to a result.")
-    return problems
+    return problems + style_problems(text)   # Day 6: the house style too
 
 
 def check_draft(draft: ReportDraft, numbers: list[ReportNumber]) -> list[str]:
     """Every problem in a draft, labelled with where it is."""
     parts = [("Title", draft.title), ("Executive summary", draft.executive_summary)]
+    parts += [(f"Takeaway {i}", t) for i, t in enumerate(draft.key_takeaways, start=1)]
     parts += [(f"Recommendation {i}", r) for i, r in enumerate(draft.recommendations, start=1)]
     return [f"{where}: {p}" for where, text in parts for p in check_text(text, numbers)]
 
@@ -91,8 +93,9 @@ def findings_as_text(result: AnalysisResult, keep: list[int]) -> str:
     lines = [f"Answer from the analysis: {result.answer}", ""]
     for n in keep:
         f = result.findings[n - 1]
-        lines.append(f"Finding ({f.confidence}): {f.headline} {f.detail}")
-    for title, items in [("Caveats", result.caveats), ("Not established", result.not_established),
+        lines.append(f"Finding ({f.confidence}): {f.headline} {f.detail}"
+                     + (f" Check that would settle it: {f.next_check}" if f.next_check else ""))
+    for title, items in [("Data notes", result.caveats), ("Not established", result.not_established),
                          ("Open questions", result.next_questions)]:
         if items:
             lines += ["", f"{title}:"] + [f"- {x}" for x in items]

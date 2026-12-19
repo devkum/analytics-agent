@@ -34,6 +34,8 @@ def format_value(value, unit: str = "") -> str:
         return str(value)
     if unit in ("percent", "%", "pct"):
         return f"{value:,.1f}%"
+    if unit in ("pts", "points"):   # Day 6: a contribution in percentage points
+        return f"{value:.1f} pts"
     return compact(float(value))
 
 
@@ -48,6 +50,8 @@ def format_change(value, unit: str = "") -> str:
 def unit_from_label(label: str) -> str:
     """Guess the unit of a finding's number from its label: '... change %' -> percent, otherwise a plain number."""
     lowered = label.lower()
+    if "pts" in lowered or "point" in lowered:   # Day 6: before %, since "percentage points" contains "percent"
+        return "pts"
     return "percent" if "%" in lowered or "percent" in lowered or "pct" in lowered or "share" in lowered else ""
 
 
@@ -84,8 +88,5 @@ def format_period(text, grain: str = "") -> str:
 
 
 def format_pts(value) -> str:
-    """A contribution in percentage points: -10.0 -> '-10.0 pts', 3.25 -> '+3.3 pts'."""
-    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
-        return "n/a"
-    sign = "+" if value > 0 else ""
-    return f"{sign}{value:.1f} pts"
+    """A contribution in percentage points, with its sign: -10.0 -> '-10.0 pts', 3.25 -> '+3.2 pts'."""
+    return format_change(value, "pts")

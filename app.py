@@ -49,7 +49,7 @@ from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from dashboard.tables import finding_tables, formatted_rows, table_html
-from schemas.analysis import AnalysisPlan
+from schemas.analysis import QUESTION_TYPES, AnalysisPlan
 from data.generate_ecommerce import generate
 from schemas.context import DatasetContext
 from schemas.report import ReportDraft
@@ -163,7 +163,7 @@ def cleaning_page_text() -> str:
 
 def plan_page_text() -> str:
     plan = ss.state.plan
-    return (f"Question: {plan.question}\nPlan steps:\n" + "\n".join(f"{n}. {s.step} (tool: {s.tool or 'Claude decides'})"
+    return (f"Question: {plan.question}\nKind of question: {plan.question_type}\nPlan steps:\n" + "\n".join(f"{n}. {s.step} (tool: {s.tool or 'Claude decides'})"
             for n, s in enumerate(plan.steps, start=1))
             + f"\nTools available: {', '.join(TOOLS)}\nAnalyst additions so far: "
             + ("; ".join(ss.get(f"additions_{ss.version}", [])) or "none"))
@@ -176,7 +176,7 @@ def report_page_text() -> str:
     return (f"Question: {run.question}\nAnswer: {run.result.answer}\nFindings:\n{findings}\n"
             f"Report title: {fill(draft.title, ss.state.report_numbers)}\n"
             f"Summary: {fill(draft.executive_summary, ss.state.report_numbers)}\n"
-            f"Caveats: {'; '.join(run.result.caveats) or 'none'}")
+            f"Data notes: {'; '.join(run.result.caveats) or 'none'}")
 
 
 STAGES = {
@@ -847,6 +847,9 @@ def stage_plan() -> None:
     # A text area grows downwards instead of scrolling sideways; size it to fit the text.
     restated = st.text_area("The question, as Claude understood it", plan.question, key=f"pq_{v}",
                             height=fit_height(plan.question))
+    qtypes = list(QUESTION_TYPES)
+    qtype = st.selectbox("Kind of question", qtypes, index=qtypes.index(plan.question_type), key=f"qtype_{v}",
+                         format_func=lambda t: f"{t.title()}: {QUESTION_TYPES[t]}", help=term("question_type"))
     st.caption("Edit, add or delete steps. Leave the tool as \"Claude decides\" if you are not sure which one fits.")
     steps = st.data_editor(
         pd.DataFrame([{"step": s.step, "tool": s.tool or CLAUDE_DECIDES} for s in plan.steps]),
@@ -879,7 +882,7 @@ def stage_plan() -> None:
     clicked = st.button("Approve plan and run the analysis", type="primary")
     try:
         candidate = AnalysisPlan(
-            question=restated.strip(), analyst_notes=notes,
+            question=restated.strip(), question_type=qtype, analyst_notes=notes,
             steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                    for r in records(steps) if r.get("step")])
         changed = not ss.state.plan_approved or candidate.model_dump() != ss.state.plan.model_dump()
@@ -893,7 +896,7 @@ def stage_plan() -> None:
         ss.last_additions = list(additions)
         try:
             approved = AnalysisPlan(
-                question=restated.strip(), analyst_notes=notes,
+                question=restated.strip(), question_type=qtype, analyst_notes=notes,
                 steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                        for r in records(steps) if r.get("step")],
             )
@@ -1001,6 +1004,8 @@ def stage_findings() -> None:
             with st.container(border=True):
                 st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
                 st.write(f.detail)
+                if f.next_check:
+                    st.caption(f"To settle it: {f.next_check}")
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
                 # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
                 # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
@@ -1022,7 +1027,10 @@ def stage_findings() -> None:
                         (st.error if i.severity == "error" else st.warning)(i.problem)
                 if n in ss.state.charts:
                     show_chart(ss.state.charts[n], run.results_by_id, key=f"chart_{n}")
-        for title, items in [("Caveats", run.result.caveats), ("What the data can't tell us", run.result.not_established),
+        writing = [i for i in run.provenance if i.finding == 0]
+        for i in writing:
+            st.warning(i.problem)
+        for title, items in [("Data notes", run.result.caveats), ("What the data can't tell us", run.result.not_established),
                              ("Worth investigating next", run.result.next_questions)]:
             if items:
                 st.subheader(title)
