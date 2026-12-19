@@ -140,7 +140,8 @@ def archive_current(state: RunState, note: str = "") -> SavedAnalysis | None:
         report_draft=state.report_draft, report_path=state.report_path, slides_path=state.slides_path,
         cleaning_version=state.cleaning_version, note=note)
     state.analyses.append(saved)
-    state.analysis_number += 1
+    state.analyses.sort(key=lambda a: a.number)
+    state.analysis_number = max(a.number for a in state.analyses) + 1   # never reuses a number, even after a switch
     state.analysis, state.charts, state.kpis = None, {}, []
     state.report_draft, state.report_path, state.slides_path = None, None, None
     state.report_numbers, state.report_problems, state.report_keep = [], [], []
@@ -165,6 +166,29 @@ def all_analyses(state: RunState) -> list[SavedAnalysis]:
     """Every analysis in this run, oldest first, the current one last."""
     current = current_as_saved(state)
     return state.analyses + ([current] if current else [])
+
+
+def switch_to(state: RunState, number: int) -> SavedAnalysis | None:
+    """
+    Day 6: 'Work on this analysis'. Brings a saved analysis back as the current one (to build its report,
+    say), after saving the current one. Nothing is lost: both keep their findings, report and deck.
+    Returns the analysis now current, or None if there was no such saved analysis.
+    """
+    target = next((a for a in state.analyses if a.number == number), None)
+    if target is None:
+        return None
+    current = current_as_saved(state)
+    state.analyses = [a for a in state.analyses if a is not target]
+    if current is not None:
+        state.analyses.append(current)
+        state.analyses.sort(key=lambda a: a.number)
+    state.analysis, state.charts, state.kpis = target.analysis, dict(target.charts), list(target.kpis)
+    state.report_keep, state.report_numbers, state.report_problems = list(target.report_keep), list(target.report_numbers), []
+    state.report_draft, state.report_path, state.slides_path = target.report_draft, target.report_path, target.slides_path
+    state.analysis_number, state.question = target.number, target.question
+    state.plan, state.plan_approved = target.analysis.plan, True
+    state.logger.log("analysis_switched", to=number, saved=current.number if current else None)
+    return target
 
 
 def start_follow_up(state: RunState, question: str) -> None:

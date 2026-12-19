@@ -1269,12 +1269,18 @@ def analyses_panel() -> None:
             st.markdown(f"**Analysis {a.number}{' (current)' if current else ''}:** {a.question}  \n"
                         f"{len(a.analysis.result.findings)} findings"
                         + (f" · _{stale}_" if stale else ""))
-            c1, c2, _ = st.columns([1, 1, 2])
+            c1, c2, c3, _ = st.columns([1, 1, 1.2, 0.8])
             if a.report_path is not None and a.report_path.exists():
                 c1.download_button("Report (HTML)", data=a.report_path.read_bytes(), key=f"ra_{a.number}",
                                    file_name=f"report_{state.run_id}_analysis_{a.number}.html", mime="text/html")
             else:
                 c1.caption("No report built for this one.")
+            if not current and c3.button("Work on this analysis", key=f"switch_{a.number}",
+                                         help="Make this the current analysis, e.g. to build its report. The "
+                                              "current one is saved here first; nothing is lost."):
+                orchestrator.switch_to(state, a.number)
+                go_to("findings")
+                st.rerun()
             if a.slides_path is not None and a.slides_path.exists():
                 c2.download_button("Deck (.pptx)", data=a.slides_path.read_bytes(), key=f"sa_{a.number}",
                                    file_name=f"report_{state.run_id}_analysis_{a.number}.pptx", mime=PPTX_MIME)
