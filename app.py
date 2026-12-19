@@ -652,14 +652,25 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
             if n in covered:
                 left.caption(f"Claude's step {covered[n]} below already proposes a fix. Leave this as is unless "
                              "you want something different.")
+            # Day 6: Claude's recommendation is pre-selected (unless its own cleaning step already covers
+            # the issue, or you chose something earlier). You decide.
+            recommended = issue.recommended_action if issue.recommended_action in options else ""
+            if recommended:
+                verb = label_for(issue, recommended).lower()
+                fill_note = f" with '{issue.recommended_value}'" if recommended == "fill" else ""
+                left.caption(f"Claude recommends: **{verb}{fill_note}**."
+                             + (f" {issue.recommendation_reason}" if issue.recommendation_reason else ""))
+            default = saved.get("action") or ("leave" if n in covered or not recommended else recommended)
             action = right.selectbox("Action", options, format_func=lambda a, i=issue: label_for(i, a),
-                                     index=options.index(saved.get("action", "leave")), key=f"act_{n}_{v}",
+                                     index=options.index(default), key=f"act_{n}_{v}",
                                      help="Exclude drops the rows. " + term("flag"))
             if action == "leave":
+                chosen[n] = {"action": "leave"}   # remembered, so a recommendation you turned down stays turned down
                 continue
             value = sql = None
             if action == "fill":
-                value = right.text_input("Default value", saved.get("value", "Unknown"), key=f"fill_{n}_{v}")
+                value = right.text_input("Default value", saved.get("value") or issue.recommended_value or "Unknown",
+                                         key=f"fill_{n}_{v}")
             if action == "sql":
                 profile = next(p for p in ss.state.profiles if p.table_name == issue.table)
                 start_sql = saved.get("sql") or action_sql(issue, "exclude", profile)
