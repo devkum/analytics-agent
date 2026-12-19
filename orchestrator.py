@@ -4,10 +4,10 @@ orchestrator.py: runs the pipeline stages in order. Plain Python, no AI.
 The orchestrator is the "project manager": it doesn't do any analysis itself,
 it calls each stage in turn, keeps every stage's output in one RunState
 object, and stops at the human checkpoints. Both the web app (app.py) and the
-command-line script (run_day2.py) use these same functions, so they always
+command-line script (run_demo.py) use these same functions, so they always
 behave the same way.
 
-Day 2 stages:
+Preparing the data:
   1. start_run          load CSVs into a fresh database for this run, profile them
   2. propose_semantics  Claude proposes the semantic layer, code checks it
      -- checkpoint 1: you review and edit, then approve_semantics()
@@ -16,19 +16,19 @@ Day 2 stages:
      -- checkpoint 2: you approve, edit or reject each step, then apply_cleaning()
   4. apply_cleaning     builds the clean_* tables and the after-cleaning score
 
-Day 3 stages:
+The analysis:
   5. propose_plan       Claude turns your question into 3-6 steps
      -- checkpoint 3: you edit the plan, then approve_plan()
   6. run_analysis       the agent loop: Claude picks tools, code runs them,
                         findings come back with every number checked
 
-Day 4 stages:
+Charts and the report:
   7. propose_charts     Claude picks a chart per finding, code checks and draws it;
                         code also works out the KPI cards
   8. draft_report       Claude writes the title, summary and recommendations with
                         {n1} placeholders; code fills and checks the numbers
      -- checkpoint 4: you drop findings, pick charts, edit the words, then
-        approve_report() builds the HTML report and (Day 5) a PowerPoint deck
+        approve_report() builds the HTML report and a PowerPoint deck
 """
 
 import shutil
@@ -89,7 +89,7 @@ class RunState:
     dq_report: DQReport | None = None
     steps: list[CleaningStep] = field(default_factory=list)
     not_fixed: list[SkippedIssue] = field(default_factory=list)
-    issue_actions: dict[int, dict] = field(default_factory=dict)  # Day 5: your action per issue number
+    issue_actions: dict[int, dict] = field(default_factory=dict)  # Your action per issue number
     clean_summary: dict = field(default_factory=dict)
     after_report: DQReport | None = None
     question: str = ""
@@ -103,12 +103,12 @@ class RunState:
     report_draft: ReportDraft | None = None
     report_problems: list[str] = field(default_factory=list)
     report_path: Path | None = None
-    dashboard_path: Path | None = None                            # Day 5: the interactive dashboard file
-    slides_path: Path | None = None                               # Day 5: the PowerPoint version
-    analyses: list[SavedAnalysis] = field(default_factory=list)   # Day 6: earlier analyses, kept
+    dashboard_path: Path | None = None                            # The interactive dashboard file
+    slides_path: Path | None = None                               # The PowerPoint version
+    analyses: list[SavedAnalysis] = field(default_factory=list)   # Earlier analyses, kept
     analysis_number: int = 1                                      # the number the current analysis gets
     cleaning_version: int = 0                                     # goes up each time the clean tables change
-    combined_paths: tuple[Path, Path] | None = None               # Day 6: the latest combined report + deck
+    combined_paths: tuple[Path, Path] | None = None               # The latest combined report + deck
 
     @property
     def run_id(self) -> str:
@@ -119,7 +119,7 @@ def start_run(csv_dir: Path) -> RunState:
     """Stage 1: a new run folder with its own database, the CSVs loaded and profiled."""
     logger = RunLogger()
     db_path = logger.path.parent / "analytics.duckdb"  # each run gets its own database file
-    logger.log("run_started", step="day2", csv_dir=str(csv_dir))
+    logger.log("run_started", step="pipeline", csv_dir=str(csv_dir))
     ingestion.load_csvs(csv_dir, db_path=db_path, logger=logger)
     state = RunState(logger=logger, db_path=db_path, profiles=ingestion.profile_all(db_path))
     logger.log("profiled", tables=[p.table_name for p in state.profiles])
@@ -128,7 +128,7 @@ def start_run(csv_dir: Path) -> RunState:
 
 def archive_current(state: RunState, note: str = "") -> SavedAnalysis | None:
     """
-    Day 6: keep the current analysis (with its report and deck, if built) before anything replaces it,
+    Keep the current analysis (with its report and deck, if built) before anything replaces it,
     then clear the way for the next one. Returns what was kept, or None if there was nothing to keep.
     """
     run = state.analysis
@@ -170,7 +170,7 @@ def all_analyses(state: RunState) -> list[SavedAnalysis]:
 
 def switch_to(state: RunState, number: int) -> SavedAnalysis | None:
     """
-    Day 6: 'Work on this analysis'. Brings a saved analysis back as the current one (to build its report,
+    'Work on this analysis'. Brings a saved analysis back as the current one (to build its report,
     say), after saving the current one. Nothing is lost: both keep their findings, report and deck.
     Returns the analysis now current, or None if there was no such saved analysis.
     """
@@ -192,7 +192,7 @@ def switch_to(state: RunState, number: int) -> SavedAnalysis | None:
 
 
 def start_follow_up(state: RunState, question: str) -> None:
-    """Day 6: 'Investigate further'. The current analysis is kept; the next one starts from this question."""
+    """'Investigate further'. The current analysis is kept; the next one starts from this question."""
     archive_current(state)
     state.question = question
     state.plan, state.plan_approved = None, False
@@ -250,7 +250,7 @@ def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[Cleanin
                    issue_actions: dict[int, dict] | None = None) -> None:
     """
     Checkpoint 2 decided: build clean tables from the accepted steps and re-score quality.
-    Day 5: user_steps are your own actions per issue (u1, u2, ...). They run after
+    user_steps are your own actions per issue (u1, u2, ...). They run after
     Claude's steps, so a "keep and flag" column is always added last.
     """
     if user_steps is not None:
@@ -285,12 +285,12 @@ def reapply_step(state: RunState, step_id: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Day 3: the analysis
+# The analysis
 # ---------------------------------------------------------------------------
 
 def propose_plan(state: RunState, llm, question: str, model: str, feedback: str = "") -> None:
     """Stage 5: Claude proposes an analysis plan for your question."""
-    archive_current(state)   # Day 6: a new question never throws away the last analysis
+    archive_current(state)   # A new question never throws away the last analysis
     state.question = question
     state.plan = analytics_agent.propose_plan(question, state.context, llm, model, state.db_path, feedback, state.logger)
     state.plan_approved = False
@@ -319,7 +319,7 @@ def run_analysis(state: RunState, llm, model: str, on_event=None) -> analytics_a
 
 
 def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=None) -> analytics_agent.AgentRun:
-    """Day 5: the reviewer clicked Continue. Same conversation, more tool calls; charts and report are redone."""
+    """The reviewer clicked Continue. Same conversation, more tool calls; charts and report are redone."""
     run = state.analysis
     if run is None:
         raise ValueError("There is no analysis to continue.")
@@ -330,7 +330,7 @@ def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=N
 
 
 # ---------------------------------------------------------------------------
-# Day 4: charts and the report
+# Charts and the report
 # ---------------------------------------------------------------------------
 
 def analysed_periods(run) -> tuple[str, str] | None:
@@ -390,7 +390,7 @@ def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft
         charts={n: c.model_dump() for n, c in chosen.items()}, open_problems=problems,
     )
     state.report_draft, state.report_problems = approved, problems
-    folder, n = state.logger.path.parent, state.analysis_number   # Day 6: one file per analysis, never overwritten
+    folder, n = state.logger.path.parent, state.analysis_number   # One file per analysis, never overwritten
     state.report_path = build_report(state, approved, state.report_numbers, keep, chosen,
                                      path=folder / f"report_{n}.html",
                                      approved_by="auto-approval" if auto else "the reviewer", cost_usd=cost_usd)
@@ -402,7 +402,7 @@ def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft
 
 
 # ---------------------------------------------------------------------------
-# Day 5: the dashboard export (code only, no AI)
+# The dashboard export (code only, no AI)
 # ---------------------------------------------------------------------------
 
 def export_dashboard(state: RunState) -> Path:
@@ -414,7 +414,7 @@ def export_dashboard(state: RunState) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Day 5: going back to an earlier step
+# Going back to an earlier step
 #
 # The same rule as a data pipeline: a change upstream makes everything
 # downstream stale. So when you change a step that later steps were built on,
@@ -443,7 +443,7 @@ def later_steps(state: RunState, stage: str) -> list[str]:
 def invalidate(state: RunState, stage: str) -> list[str]:
     """Clear what a confirmed change at `stage` makes stale, log it, and return what was cleared."""
     cleared = later_steps(state, stage)
-    if stage in ("profile", "semantic", "cleaning", "plan"):   # Day 6: keep the old analysis, readable
+    if stage in ("profile", "semantic", "cleaning", "plan"):   # Keep the old analysis, readable
         archive_current(state, note={"profile": "built on an earlier semantic layer",
                                      "semantic": "built on an earlier semantic layer",
                                      "cleaning": "built on earlier cleaning",

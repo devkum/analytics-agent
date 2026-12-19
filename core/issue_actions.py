@@ -1,5 +1,5 @@
 """
-core/issue_actions.py: your own action for each data quality issue (Day 5). No AI here.
+core/issue_actions.py: your own action for each data quality issue. No AI here.
 
 At checkpoint 2, Claude proposes cleaning steps for some issues and leaves
 others alone. Here every issue gets a choice you make in the app, so nobody
@@ -10,7 +10,7 @@ has to fix the raw CSV files and upload them again:
   flag      Keep and flag them    keep every row, add a true/false column dq_flag_...
                                   marking the affected ones, so you can filter later
   fill      Fill with a default   for empty cells only: put a value you type in them
-  cap       Cap at 1st/99th pct   Day 7, for unusual numbers: values below the 1st percentile become the
+  cap       Cap at 1st/99th pct   For unusual numbers: values below the 1st percentile become the
                                   1st percentile, above the 99th become the 99th ("winsorizing"). Every row
                                   stays; extreme values just stop dragging averages and totals around.
   sql       Write my own SQL      start from the "exclude" SQL and edit it

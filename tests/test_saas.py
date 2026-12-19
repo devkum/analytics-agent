@@ -1,5 +1,5 @@
 """
-Day 6: the second demo dataset, a SaaS subscription business (data/generate_saas.py).
+The second demo dataset, a SaaS subscription business (data/generate_saas.py).
 
 The same pipeline and tools as the e-commerce demo, with nothing changed: that
 is the point. The tests check the planted story can be found with the tools,

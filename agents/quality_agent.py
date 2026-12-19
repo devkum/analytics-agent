@@ -5,7 +5,7 @@ Code (core/dq_checks.py) already found and counted every issue. Claude only
 adds a plain-English explanation to each one ("null cities mean city-level
 revenue will be understated by about 1%..."). It never recounts anything.
 
-Day 6: Claude also recommends an action per issue (leave, exclude, flag, fill).
+Claude also recommends an action per issue (leave, exclude, flag, fill).
 The app pre-selects it at checkpoint 2 with the reason beside it; you decide.
 """
 
@@ -53,7 +53,7 @@ def explain_issues(report: DQReport, context: DatasetContext, llm, logger=None) 
                     output_schema=IssueExplanations)
 
     # Code decides where each explanation goes; numbers that don't exist are ignored.
-    # Day 6: a recommended action is kept only if it makes sense for that issue
+    # A recommended action is kept only if it makes sense for that issue
     # (fill is only for empty cells), so the app never pre-selects an impossible action.
     for item in reply.items:
         if 1 <= item.issue_number <= len(report.issues):

@@ -167,7 +167,7 @@ def test_claude_cannot_fill_the_analyst_box(tiny_db, tiny_context):
 
 
 def test_step_cap_scales_with_the_plan():
-    """Day 5: about 2 calls per plan step and per analyst instruction, plus 3 spare, within 6..30."""
+    """About 2 calls per plan step and per analyst instruction, plus 3 spare, within 6..30."""
     from agents.analytics_agent import step_cap
     assert step_cap(PLAN) == 7                                            # 2 steps -> 2x2+3
     notes = "\n".join(f"- instruction {i}" for i in range(3))
@@ -177,7 +177,7 @@ def test_step_cap_scales_with_the_plan():
 
 
 def test_continue_resumes_the_same_conversation(tiny_db, tiny_context, monkeypatch):
-    """Day 5: the cap is hit with a step unanswered; Continue adds calls and keeps t1."""
+    """The cap is hit with a step unanswered; Continue adds calls and keeps t1."""
     from agents.analytics_agent import continue_analysis, estimate_continue_cost
     monkeypatch.setattr(config, "MIN_TOOL_CALLS", 1)
     monkeypatch.setattr(config, "TOOL_CALLS_PER_ITEM", 0)

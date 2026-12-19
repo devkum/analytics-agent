@@ -9,9 +9,9 @@ these things are written once instead of in every agent:
   2. Send the prompt and ask for a reply in an exact shape (a Pydantic model).
   3. If the reply doesn't fit that shape, ask once more, telling Claude what was wrong.
   4. Log every call: which step, which model, tokens used, estimated cost, time taken.
-  5. (Day 3) Keep a running cost meter for the run, per stage, and refuse to
+  5. Keep a running cost meter for the run, per stage, and refuse to
      call Claude once the run's budget cap is used up.
-  6. (Day 3) chat(): one turn of a multi-turn conversation with tools, for the
+  6. chat(): one turn of a multi-turn conversation with tools, for the
      analytics agent, with prompt caching switched on.
 
 Analogy: a single, well-trained receptionist who places every call to an
@@ -122,7 +122,7 @@ class LLM:
             if not key or key == "your-key-here":
                 raise LLMError(
                     "No Anthropic API key found. Create a file named .env in the project folder "
-                    "containing one line: ANTHROPIC_API_KEY=<your key>. See the Day 2 guide, Part 1."
+                    "containing one line: ANTHROPIC_API_KEY=<your key>. See the Quick start in the README."
                 )
             client = anthropic.Anthropic()  # picks the key up from the environment
         self.client = client

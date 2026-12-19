@@ -1,7 +1,7 @@
 # The Python libraries this project needs. Install them with:
 #   pip install -r requirements.txt
 #
-# Day 1 libraries (no AI yet):
+# Data, checks and tests:
 duckdb>=1.1        # a small, fast analytics database that lives in one file
 pandas>=2.2        # tables (DataFrames) in Python, used to build and print data
 numpy>=1.26        # fast maths and random numbers, used by the data generator
@@ -9,14 +9,14 @@ pydantic>=2.7      # checks that our data objects have the right fields and type
 sqlglot>=25.0      # reads SQL text and understands its structure (used by the SQL guard)
 pytest>=8.0        # runs our automated tests
 
-# Day 2 libraries (the AI and the app):
+# The AI and the app:
 anthropic>=2.0     # Anthropic's official library for calling the Claude API
 streamlit>=1.40    # turns a Python script into a web app (buttons, tables, uploads)
 python-dotenv>=1.0 # reads your secret API key from the .env file
 
-# Day 4 libraries (charts and the report):
+# Charts and the report:
 plotly>=6.0        # interactive charts (hover to see exact values) for the app and the report
 jinja2>=3.1        # fills an HTML template with the report's text, numbers and charts
 
-# Day 5 libraries (exports):
+# Exports:
 python-pptx>=1.0   # writes PowerPoint (.pptx) files: the "Export to PowerPoint" button

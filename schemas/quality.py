@@ -5,8 +5,8 @@ DQIssue is one problem found by a check (e.g. "orders.city is empty in 630 rows"
 DQReport is the full list plus an overall quality score.
 DateOrderRule describes a business rule like "a delivery can't happen before its order".
 
-Day 2 added the AI's issue explanations and CleaningStep (a proposed fix,
-waiting for your approval) at the bottom.
+The AI's issue explanations and CleaningStep (a proposed fix, waiting for
+your approval) are at the bottom.
 """
 
 from typing import Any, Literal
@@ -25,13 +25,13 @@ class DQIssue(BaseModel):
     pct_affected: float        # rows_affected as a % of the table's rows
     example_values: list[Any] = []
     description: str           # plain-English summary written by code
-    explanation: str = ""      # business meaning, filled in by the AI on Day 2
-    # Day 5: a SQL condition, written by code, that is TRUE for exactly the affected rows.
+    explanation: str = ""      # business meaning, filled in by the AI
+    # A SQL condition, written by code, that is TRUE for exactly the affected rows.
     # The table is called t, e.g. 't."city" IS NULL'. The in-app actions (exclude, flag)
     # are built from it. None for exact duplicate rows, which no single condition can pick out.
     row_condition: str | None = None
     key_column: str | None = None   # for duplicate_keys: the id column that repeats
-    # Day 6: Claude's recommended action for this issue (you still decide), checked by code
+    # Claude's recommended action for this issue (you still decide), checked by code
     # against the actions that make sense for it (core/issue_actions.actions_for).
     recommended_action: str = ""        # leave | exclude | flag | fill | cap, or "" if none
     recommended_value: str = ""         # for fill: the default value Claude suggests
@@ -61,7 +61,7 @@ class DateOrderRule(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Day 2: what Claude adds to the data quality report
+# What Claude adds to the data quality report
 # ---------------------------------------------------------------------------
 
 class IssueExplanation(BaseModel):

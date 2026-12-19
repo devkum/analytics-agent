@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).parent
 # Where the data generator writes its CSV files.
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
-# Day 6: the second demo dataset (a SaaS subscription business), written by data/generate_saas.py.
+# The second demo dataset (a SaaS subscription business), written by data/generate_saas.py.
 SAAS_DATA_DIR = PROJECT_ROOT / "data" / "raw_saas"
 
 # The DuckDB database file. DuckDB keeps a whole database in one file.
@@ -84,7 +84,7 @@ MIN_SEGMENT_ROWS = 30
 TOOL_MAX_ROWS = 50
 
 # ---------------------------------------------------------------------------
-# The analytics agent and its cost controls (Day 3)
+# The analytics agent and its cost controls
 # ---------------------------------------------------------------------------
 
 # Models you can pick in the app's settings for the analysis plan and the agent
@@ -101,7 +101,7 @@ MODEL_CHOICES = {
 RUN_BUDGET_USD = 1.00
 BUDGET_WARN_SHARE = 0.8
 
-# Step cap (Day 5): scales with the approved plan, so a bigger plan gets a bigger allowance.
+# Step cap: scales with the approved plan, so a bigger plan gets a bigger allowance.
 #   cap = TOOL_CALLS_PER_ITEM x (plan steps + your own instructions) + TOOL_CALLS_SPARE,
 #   never below MIN_TOOL_CALLS and never above MAX_TOOL_CALLS (the hard ceiling).
 # The budget cap above stays the real cost guard. When the cap is hit, the findings page

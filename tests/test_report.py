@@ -1,5 +1,5 @@
 """
-Tests for the report (Day 4): placeholders are filled by code, typed digits and
+Tests for the report: placeholders are filled by code, typed digits and
 unknown placeholders are caught, and the HTML report holds what was approved.
 Uses FakeLLM and the demo data, so it is free.
 """
@@ -23,7 +23,7 @@ NUMBERS = [ReportNumber("n1", 97412345.0, "revenue, 2026-10", "97.4M", "KPI card
 
 
 def test_fill_and_check():
-    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell 6.3% from 97.4M."   # Day 6: no double negative
+    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell 6.3% from 97.4M."   # No double negative
     assert fill("A change of {n2}.", NUMBERS) == "A change of -6.3%."
     assert check_text("Revenue fell {n2} in November 2026.", NUMBERS) == []  # years are not measurements
     assert check_text("Partner DP03 slowed down.", NUMBERS) == []             # ids with digits are fine
@@ -50,7 +50,7 @@ def test_catalogue_leaves_out_untraced_numbers_and_dropped_findings():
 
 
 # ---------------------------------------------------------------------------
-# The whole Day 4 flow on the demo data
+# The whole charts-and-report flow on the demo data
 # ---------------------------------------------------------------------------
 
 OCT_NOV = {"period_a": "2026-10", "period_b": "2026-11"}
@@ -132,7 +132,7 @@ def test_report_html_holds_what_was_approved(state):
     edited = proposed.model_copy(update={"recommendations": [*proposed.recommendations, "Look again in 2 weeks."]})
     path = orchestrator.approve_report(state, proposed, edited, keep=[2], charts=state.charts, cost_usd=0.0123)
     html = path.read_text(encoding="utf-8")
-    assert path.name == "report_1.html"   # Day 6: one file per analysis
+    assert path.name == "report_1.html"   # One file per analysis
     assert "Pune drove November&#39;s revenue drop" in html          # the title (HTML-escaped)
     assert state.report_numbers[0].display in html                 # a placeholder filled with its number
     assert "Pune lost the most revenue." in html                   # the kept finding
@@ -154,7 +154,7 @@ def test_report_needs_a_finding(state):
 
 
 def test_powerpoint_export(state):
-    """Day 6: a business deck: title, executive summary, one slide per finding, next steps, appendix."""
+    """A business deck: title, executive summary, one slide per finding, next steps, appendix."""
     from pptx import Presentation
 
     keep = [1, 2]
@@ -179,7 +179,7 @@ def test_powerpoint_export(state):
     assert worst["change"] in list(charts_on[0].chart.plots[0].series[0].values)
     tables = [sh for s in deck.slides for sh in s.shapes if sh.has_table]
     assert any(t.table.cell(0, 0).text == "Metric" for t in tables)       # supporting tables in the appendix
-    # Day 6: a finding that splits the change by city gets a "where the losses / gains came from" slide
+    # A finding that splits the change by city gets a "where the losses / gains came from" slide
     assert any("Where the losses came from" in t and "Where the gains came from" in t for t in titles)
     # every page but the navy title and divider slides carries a page number in the footer
     assert " 02" in texts(deck.slides[1])
@@ -196,7 +196,7 @@ def test_powerpoint_export(state):
 
 
 def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: it changes the shared state
-    """Day 6: a follow-up never replaces the first analysis; findings from both make one combined report."""
+    """A follow-up never replaces the first analysis; findings from both make one combined report."""
     from reports.combined import combine, build_combined
 
     first = state.analysis

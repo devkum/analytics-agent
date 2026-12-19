@@ -1,5 +1,5 @@
 """
-Tests for the Day 6 house style check (core/writing.py) and how the agent and the
+Tests for the house style check (core/writing.py) and how the agent and the
 report use it. The tiny database numbers are in tests/conftest.py.
 """
 

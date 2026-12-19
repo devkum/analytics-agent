@@ -1,4 +1,4 @@
-"""Tests for the read-only Ask Claude box and the glossary behind the info icons (Day 5)."""
+"""Tests for the read-only Ask Claude box and the glossary behind the info icons."""
 
 from agents.helper_agent import ask_about_page
 from core.glossary import TERMS, term

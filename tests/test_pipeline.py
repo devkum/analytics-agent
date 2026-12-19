@@ -1,5 +1,5 @@
 """
-End-to-end test of the Day 2 pipeline on the real demo data, with a scripted
+End-to-end test of the data preparation stages on the real demo data, with a scripted
 fake Claude. It proves the plumbing works at full size (52,000 orders): load,
 semantic layer, checks, cleaning, before/after score, and tools on the clean
 tables pointing at the planted story (Pune, Electronics).
