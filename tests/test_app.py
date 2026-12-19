@@ -261,3 +261,16 @@ def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
     assert "Checkpoint 3" in at.title[0].value                            # the plan is kept, ready to run again
     assert any("Compare delivery partners." in m.value for m in at.markdown)   # your instruction, pre-filled
     assert '"step_reopened"' in state.logger.path.read_text()
+
+
+def test_open_dashboard_from_the_report_page(app):
+    """Day 6: an Open dashboard button next to the downloads builds the dashboard and opens it."""
+    at = app
+    for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
+                  "Apply the approved steps", "Continue: ask a question", "Propose an analysis plan",
+                  "Approve plan and run the analysis", "Continue: draft the report", "Approve and build the report"]:
+        click(at, label)
+    state = at.session_state["state"]
+    assert state.dashboard_path is None                      # never built on the clean data page
+    click(at, "📊 Open dashboard")
+    assert state.dashboard_path is not None and state.dashboard_path.exists()
