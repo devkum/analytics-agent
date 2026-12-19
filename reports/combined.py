@@ -112,3 +112,131 @@ def build_combined(state, analyses: list, picks: list[tuple[int, int]]) -> tuple
                         approved_by="the reviewer (combined from approved analyses)")
     state.logger.log("combined_report_built", picks=[list(p) for p in picks], path=str(html), slides=str(pptx))
     return html, pptx
+
+
+# ---------------------------------------------------------------------------
+# Day 6, story mode: the combined report follows the storyline Claude proposed and you approved
+# ---------------------------------------------------------------------------
+
+def story_items(plan) -> list:
+    return [i for g in plan.groups for i in g.items]
+
+
+def also_checked(analyses: list, plan) -> list[str]:
+    """The findings left out of the story, one line each, so a reader can see they were checked."""
+    by_number = {a.number: a for a in analyses}
+    lines = []
+    for d in plan.dropped:
+        f = by_number[d.analysis].analysis.result.findings[d.finding - 1]
+        lines.append(f"Also checked: {f.headline.rstrip('.')} (Analysis {d.analysis}). Left out of the story: "
+                     f"{d.reason.rstrip('.')}.")
+    return lines
+
+
+def combine_story(analyses: list, plan, items: list | None = None, title: str = "", summary: str = ""):
+    """
+    Like combine(), in the plan's order, plus: each finding's role and link sentence (run.story), the
+    plan's title and summary, the "Also checked" lines in the data notes, and the main question first.
+    Returns (run, charts, kpis, draft, keep, sections).
+    """
+    from schemas.story import ROLES
+    whole = items is None
+    items = story_items(plan) if whole else items
+    run, charts, kpis, draft, keep = combine(analyses, [(i.analysis, i.finding) for i in items])
+    by_number = {a.number: a for a in analyses}
+    run.story = {k: (ROLES[i.role], i.link if k > 1 else "") for k, i in enumerate(items, start=1)}
+    run.result.caveats = [*also_checked(analyses, plan), *run.result.caveats]
+    main = by_number.get(plan.main_analysis)
+    if main is not None:
+        others = list(dict.fromkeys(by_number[i.analysis].question for i in items if i.analysis != main.number))
+        run.question = " Then: ".join([main.question, *others])
+        kpis = main.kpis or kpis
+    groups = [g for g in plan.groups if g.items]
+    takeaways = [g.items[0] for g in groups][:3] if whole and len(groups) > 1 else items[:3]
+    findings = {(i.analysis, i.finding): by_number[i.analysis].analysis.result.findings[i.finding - 1]
+                for i in items}
+    draft = draft.model_copy(update={
+        "title": title or plan.title, "executive_summary": summary or plan.summary,
+        "key_takeaways": [findings[(i.analysis, i.finding)].headline.rstrip(".") for i in takeaways
+                          if (i.analysis, i.finding) in findings]})
+    sections, k = [], 1
+    for g in (groups if whole else []):
+        sections.append((g.topic, g.question, list(range(k, k + len(g.items)))))
+        k += len(g.items)
+    return run, charts, kpis, draft, keep, sections or [("", "", keep)]
+
+
+def tabbed_html(plan, pages: list[tuple[str, str]], also: list[str], headlines: dict[str, list[str]]) -> str:
+    """
+    Separate topics: one page with an Overview tab and a tab per topic, like a BI report. Each topic tab
+    holds that topic's full self-contained report.
+    """
+    from html import escape
+    cards = "".join(
+        f"<div class='card'><div class='role'>{escape(g.topic)}</div><h3>{escape(g.question)}</h3><ul>"
+        + "".join(f"<li>{escape(h)}</li>" for h in heads) + "</ul></div>"
+        for g, heads in ((g, headlines.get(g.topic, [])) for g in plan.groups if g.items))
+    notes = ("<h2>Also checked</h2><ul>" + "".join(f"<li>{escape(x)}</li>" for x in also) + "</ul>") if also else ""
+    tabs = "".join(f"<button data-tab='t{i}'>{escape(name)}</button>" for i, (name, _) in enumerate(pages, start=1))
+    frames = "".join(f"<iframe class='pane' id='t{i}' srcdoc=\"{escape(doc, quote=True)}\"></iframe>"
+                     for i, (_, doc) in enumerate(pages, start=1))
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{escape(plan.title)}</title>
+<style>
+body{{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:#F6F5F0;color:#3A4558}}
+header{{padding:24px 40px 0}} h1{{font-family:'Space Grotesk',Inter,sans-serif;color:#14213D;margin:.2rem 0 1rem}}
+.eyebrow,.role{{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:#A8500A;font-weight:700}}
+nav{{display:flex;gap:4px;padding:0 40px;border-bottom:1px solid #E2E0D8}}
+nav button{{border:0;background:none;padding:10px 16px;font:inherit;color:#6A7179;cursor:pointer;border-bottom:2px solid transparent}}
+nav button.on{{color:#14213D;font-weight:600;border-color:#F08A24}}
+.pane{{display:none;width:100%;height:calc(100vh - 150px);border:0;background:#fff}} .pane.on{{display:block}}
+#overview{{padding:24px 40px;max-width:1100px}} #overview.pane{{height:auto;background:none}}
+.summary{{font-size:1.05rem;line-height:1.6;color:#14213D}}
+.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:20px 0}}
+.card{{background:#fff;border:1px solid #E2E0D8;border-radius:8px;padding:16px 20px}}
+.card h3{{margin:.3rem 0 .5rem;color:#14213D;font-size:1rem}} .card li{{margin:.25rem 0}}
+</style></head><body>
+<header><div class="eyebrow">Combined report · separate topics</div><h1>{escape(plan.title)}</h1></header>
+<nav><button data-tab="overview" class="on">Overview</button>{tabs}</nav>
+<div class="pane on" id="overview"><p class="summary">{escape(plan.summary)}</p><div class="cards">{cards}</div>{notes}</div>
+{frames}
+<script>
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {{
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab));
+}});
+</script></body></html>"""
+
+
+def build_story(state, analyses: list, plan) -> tuple[Path, Path]:
+    """Write combined_report.html and .pptx in the approved storyline (tabs for separate topics)."""
+    from reports.builder import build_report
+    from reports.slides import build_slides
+
+    folder = state.logger.path.parent
+    by = "the reviewer (storyline proposed by Claude, approved by the reviewer)"
+    run, charts, kpis, draft, keep, sections = combine_story(analyses, plan)
+    view = copy.copy(state)
+    view.analysis, view.charts, view.kpis = run, charts, kpis
+    pptx = build_slides(view, draft, [], keep, charts, path=folder / "combined_report.pptx", approved_by=by,
+                        sections=sections if plan.relationship == "separate_topics" else None)
+    html = folder / "combined_report.html"
+    if plan.relationship == "separate_topics" and len([g for g in plan.groups if g.items]) > 1:
+        pages, headlines = [], {}
+        by_number = {a.number: a for a in analyses}
+        for g in plan.groups:
+            if not g.items:
+                continue
+            headlines[g.topic] = [by_number[i.analysis].analysis.result.findings[i.finding - 1].headline
+                                  for i in g.items]
+            r, c, k, d, kp, _ = combine_story(analyses, plan, items=g.items, title=g.topic, summary=" ")
+            d = d.model_copy(update={"executive_summary": r.result.answer})   # that topic's own approved answer
+            r.result.caveats = [x for x in r.result.caveats if not x.startswith("Also checked:")]   # on Overview
+            v = copy.copy(state)
+            v.analysis, v.charts, v.kpis = r, c, k
+            part = build_report(v, d, [], kp, c, path=folder / f"combined_{len(pages) + 1}.html", approved_by=by)
+            pages.append((g.topic, part.read_text(encoding="utf-8")))
+        html.write_text(tabbed_html(plan, pages, also_checked(analyses, plan), headlines), encoding="utf-8")
+    else:
+        html = build_report(view, draft, [], keep, charts, path=html, approved_by=by)
+    state.logger.log("combined_story_built", plan=plan.model_dump(), path=str(html), slides=str(pptx))
+    return html, pptx
