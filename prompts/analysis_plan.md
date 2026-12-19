@@ -18,3 +18,14 @@ Then write a plan of 3 to 6 steps. Rules:
 5. Keep it short. Every step costs time and money; do not add steps that won't change the answer.
 6. If the data cannot answer part of the question (for example, there is no cost data for a profit question), include a final step that says so instead of planning around it.
 7. Write steps as plain statements of what each one finds out. Never use "I" or "we".
+
+Then pick the statistical checks (checks, at most 3). They make the answer trustworthy; they are not extra angles. Pick by question type:
+
+- driver: is_it_real (is the change, and the main driver's change, beyond normal variation?) and, for a month-on-month total, calendar. Add mix_vs_rate when the metric is an average or rate. Add outliers when a total or average could be driven by a few very large rows.
+- trend: unusual_points (when did it break?) and expected_range (is the latest period unusual?).
+- comparison: is_it_real for the gap between the leaders; concentration when the question is "who matters most"; distribution when comparing averages.
+- snapshot: distribution for a measure people average (order value, delivery days), concentration for a total split by segments.
+- Product questions (retention, churn, engagement, conversion): cohorts, active_users or funnel, whichever matches the question; they need an activity table with an id and a time column.
+- correlation only when the question asks whether two things are related.
+
+Leave checks empty when none would change the answer, for example a simple "what was revenue last month?".

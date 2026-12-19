@@ -13,6 +13,10 @@ find what to check from the data itself (column types and names):
   duplicate_keys   the same id with different details (e.g. two versions of order O000123)
   negative_values  numbers below zero (may be valid, e.g. refunds, so medium severity)
   outliers         numbers wildly larger than almost all others (more than 5x the 99th percentile)
+  unusual_values   Day 7: statistically unusual numbers, by two standard rules that must agree:
+                   beyond the IQR fences (Q1 - 3 x IQR, Q3 + 3 x IQR) and a robust z-score above 3.5.
+                   These may be genuine (one huge order), so the issue says "check before removing";
+                   the action "Cap at the 1st and 99th percentile" limits their pull without losing rows.
   future_dates     dates after today
   orphan_keys      ids that point at nothing (an order for a product that isn't in products)
   date_order       an "after" date before its "before" date (needs a rule you provide)
@@ -23,6 +27,7 @@ unique. When two tables share a key name, the one named after it owns it
 (order_id belongs to orders). On Day 2 the semantic layer (AI + your review) confirms keys and joins.
 """
 
+import math
 from datetime import date
 
 import duckdb
@@ -179,6 +184,70 @@ def check_outliers(con, profile: TableProfile) -> list[DQIssue]:
     return issues
 
 
+def nice(v: float) -> str:
+    """A number for a sentence: 478,900 or 2.62, never 4.789e+05."""
+    return f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}"
+
+
+def check_unusual_values(con, profile: TableProfile) -> list[DQIssue]:
+    """
+    Day 7: numbers far outside the usual spread. A value is unusual when BOTH standard rules agree:
+      IQR fence   below Q1 - 3 x IQR or above Q3 + 3 x IQR (IQR = width of the middle half of values)
+      robust z    more than 3.5 'typical deviations' from the median (MAD-based, so outliers can't hide themselves)
+    The fences come from core/stats.py; DuckDB only supplies Q1, Q3, the median and the MAD.
+    """
+    from core.stats import outlier_fences_from, use_log_scale
+
+    issues = []
+    t = profile.table_name
+    for col in profile.columns:
+        if not is_numeric_type(col.data_type) or is_id_column(col.name):
+            continue
+        c = q(col.name)
+        # Placeholder values (more than 5x the 99th percentile) are the 'outliers' check's job: leave them out
+        # here, so they are neither counted twice nor allowed to stretch the fences.
+        p99 = float(con.execute(f"SELECT QUANTILE_CONT(ABS({c}), 0.99) FROM {t}").fetchone()[0] or 0)
+        sane = f"ABS({c}) <= {5 * p99!r}" if p99 else "TRUE"
+        # Lopsidedness measured from percentiles (p10, median, p90), so the outliers being hunted can't fake it.
+        n, distinct, negative, p10, p50, p90 = con.execute(
+            f"SELECT COUNT({c}), COUNT(DISTINCT {c}), COUNT(*) FILTER (WHERE {c} < 0), QUANTILE_CONT({c}, 0.1), "
+            f"MEDIAN({c}), QUANTILE_CONT({c}, 0.9) FROM {t} WHERE {sane}").fetchone()
+        p10, p50, p90 = (float(v or 0) for v in (p10, p50, p90))
+        if not n or n < 30 or distinct < 10:
+            continue   # too few rows, or a code/rating column (1-5 stars) where "unusual" means nothing
+        # Money, seats and usage are naturally lopsided (many small values, a few big ones). For positive,
+        # skewed columns the fences are set on the log scale, where 'big but normal' values sit inside them.
+        # (Negative values are the 'negative_values' check's job; zeros are fine: LN(1 + value).)
+        logged = use_log_scale(n, negative, p10, p50, p90)
+        x = f"LN(1 + {c})" if logged else c
+        if logged:
+            sane += f" AND {c} >= 0"
+        q1, q3, med, mad = (None if v is None else float(v) for v in con.execute(
+            f"SELECT QUANTILE_CONT({x}, 0.25), QUANTILE_CONT({x}, 0.75), MEDIAN({x}), MAD({x}) FROM {t} "
+            f"WHERE {sane}").fetchone())
+        fences = outlier_fences_from(q1, q3, med, mad)
+        if fences is None:
+            continue
+        low, high = fences
+        tx = x.replace(c, "t." + c)
+        condition = f"(({tx} < {low!r} OR {tx} > {high!r}) AND {sane.replace(c, 't.' + c)})"
+        if logged:
+            low, high, med = math.exp(low) - 1, math.exp(high) - 1, math.exp(med) - 1
+        count = con.execute(f"SELECT COUNT(*) FROM {t} AS t WHERE {condition}").fetchone()[0]
+        if count:
+            examples = [r[0] for r in con.execute(
+                f"SELECT DISTINCT {c} FROM {t} AS t WHERE {condition} ORDER BY ABS({c} - {med!r}) DESC "
+                f"LIMIT {EXAMPLES}").fetchall()]
+            issues.append(make_issue(
+                "unusual_values", t, col.name, "low", count, profile.row_count, examples,
+                f"{count:,} rows have {col.name} far outside the usual range ({nice(low)} to {nice(high)}; median "
+                f"{nice(med)}). They may be genuine, so check before removing; capping limits their pull on "
+                f"averages and totals without dropping rows.",
+                condition=condition,
+            ))
+    return issues
+
+
 def check_future_dates(con, profile: TableProfile, today: date | None = None) -> list[DQIssue]:
     issues = []
     t = profile.table_name
@@ -298,6 +367,7 @@ SINGLE_TABLE_CHECKS = [
     check_duplicate_keys,
     check_negative_values,
     check_outliers,
+    check_unusual_values,
     check_future_dates,
 ]
 

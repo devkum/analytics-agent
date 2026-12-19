@@ -89,6 +89,13 @@ def default_spec(finding: int, call_id: str, result: ToolResult, question_type: 
         "trend": ("line", "period", ["value"], f"{m} per {result.args.get('grain')}"),
         "distribution": ("bar", "from", ["row_count"], f"Spread of {result.args.get('column')}"),
         "top_n": ("bar", "segment", ["value"], f"{result.args.get('order', 'top').title()} {dim} by {words(result.args.get('metric', ''))}"),
+        # Day 7: the statistical lens. Tests and splits read best as their own small table (see
+        # dashboard/stats_tables.py); results with a shape get a chart.
+        "expected_range": ("line", "period", ["value"], f"{m} compared with earlier periods"),
+        "unusual_points": ("line", "period", ["value"], f"{m} per {result.args.get('grain')}, unusual points marked"),
+        "pareto": ("bar", "segment", ["value"], f"{m} by {dim}, biggest first"),
+        "active_users": ("line", "period", ["active"], f"Active per {result.args.get('grain', 'period')}"),
+        "funnel": ("bar", "step", ["entities"], "Funnel: how many reach each step"),
     }
     chart_type, x, y, title = choices.get(result.tool, ("table", result.columns[0], [], f"Result of {call_id}"))
     if not all(c in result.columns for c in [x, *y]):

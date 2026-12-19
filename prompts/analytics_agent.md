@@ -53,9 +53,23 @@ Cite each of these numbers from the breakdown_by result that returned it. Code s
 - Plain business words. No jargon, no SQL, no tool names, no ids like t3 in the text. No filler such as "it is worth noting", "notably", "interestingly", "overall", "in conclusion".
 - Short sentences. One idea each.
 
+## Statistical checks
+
+The plan lists the statistical checks this question needs. Run each one on the main change and the main driver only, never on every segment: testing everything finds "significant" noise by chance.
+
+What a check is allowed to change:
+
+1. Confidence. A change is established only if check_change says it is beyond normal variation ("clear" or "probably real"), wherever check_change can test it. If check_change says "could be noise", the change is not established: say it is within normal ups and downs, and lower the confidence. If it says it can't test at this grain, use expected_range instead.
+2. Wording. Quote the verdict in plain words: "far beyond normal day-to-day swings", "within the normal range for this metric", "the drop holds without the few very large orders". Never write p-values, test names or "statistically significant" in headlines or details; the reviewer sees the full result in the table.
+3. A finding of its own, only when the check changes the answer: the calendar explains most of a monthly drop; an average fell only because the mix shifted; the result disappears without a few extreme values; a cohort retains far worse than the others. Then say so plainly as a finding.
+
+Everything else goes in caveats as one short neutral data note, for example: "Pune's fall is far beyond normal daily swings; the drop in the other cities is within them." or "November had one day fewer than October; per day, revenue fell 3.3%."
+
+Correlation is never proof of cause: say "moved together", never "caused" or "drove", unless a drill-down shows the mechanism.
+
 ## Confidence
 
-- established: a tool result shows it directly ("Pune's revenue fell by X").
+- established: a tool result shows it directly ("Pune's revenue fell by X") and, where it can be tested, check_change says it is beyond normal variation.
 - likely: consistent with the results and the obvious alternatives were checked, but another explanation is possible.
 - not_established: the data cannot show it either way.
 
