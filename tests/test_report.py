@@ -183,6 +183,16 @@ def test_powerpoint_export(state):
     assert any("Where the losses came from" in t and "Where the gains came from" in t for t in titles)
     # every page but the navy title and divider slides carries a page number in the footer
     assert " 2 " in texts(deck.slides[1])
+    # Space Grotesk titles, Inter text, whole-EMU positions, and negative bars that stay coloured
+    fonts = {r.font.name for s in deck.slides for sh in s.shapes if sh.has_text_frame
+             for p in sh.text_frame.paragraphs for r in p.runs}
+    assert fonts <= {"Space Grotesk", "Inter"} and "Space Grotesk" in fonts
+    for s in deck.slides:
+        for sh in s.shapes:
+            assert all(isinstance(v, int) for v in (sh.left, sh.top, sh.width, sh.height))
+            if sh.has_chart:
+                xml = sh.chart._chartSpace.xml
+                assert xml.count("<c:dPt>") <= xml.count('<c:invertIfNegative val="0"/>')
 
 
 def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: it changes the shared state
@@ -202,3 +212,13 @@ def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: 
     assert set(run.results_by_id) >= {r.evidence for f in run.result.findings for r in f.numbers}
     html, pptx = build_combined(state, both, [(1, 1), (2, 1)])
     assert html.exists() and pptx.exists() and "Combined findings from 2 analyses" in html.read_text(encoding="utf-8")
+
+
+def test_signs_and_shares_read_like_a_person_wrote_them():
+    # No double negatives after "cutting ... by" or "fallen only"; shares in whole %; zero has no sign.
+    assert fill("fewer invoices, cutting MRR by {n2}", NUMBERS) == "fewer invoices, cutting MRR by 6.3%"
+    assert fill("MRR would have fallen only {n2}", NUMBERS) == "MRR would have fallen only 6.3%"
+    from core.formatting import format_change, format_value, unit_from_label
+    assert unit_from_label("EMEA share of MRR lost (%)") == "share"
+    assert format_value(74.3, "share") == "74%"
+    assert format_change(0.01, "percent") == "0.0%" and format_change(-0.01, "percent") == "0.0%"

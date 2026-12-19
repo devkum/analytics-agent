@@ -309,10 +309,24 @@ def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=N
 # Day 4: charts and the report
 # ---------------------------------------------------------------------------
 
+def analysed_periods(run) -> tuple[str, str] | None:
+    """
+    The two months the analysis compared most often (e.g. Oct vs Nov), so the KPI cards match the story.
+    None (use the latest complete months) when the analysis compared no whole months.
+    """
+    from collections import Counter
+    pairs = Counter()
+    for r in (run.results_by_id.values() if run is not None else []):
+        a, b = r.args.get("period_a"), r.args.get("period_b")
+        if isinstance(a, str) and isinstance(b, str) and len(a) == len(b) == 7:
+            pairs[(a, b)] += 1
+    return pairs.most_common(1)[0][0] if pairs else None
+
+
 def propose_charts(state: RunState, llm) -> None:
     """Stage 7: a checked chart per finding (one Haiku call) and the KPI cards (code only)."""
-    state.kpis = kpi_cards(state.context, state.db_path, state.logger)
     run = state.analysis
+    state.kpis = kpi_cards(state.context, state.db_path, state.logger, periods=analysed_periods(run))
     state.charts = {}
     if run is not None and run.result is not None:
         state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger,
