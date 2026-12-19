@@ -330,3 +330,24 @@ and why. These double as interview answers.
   shows every period.
 - **Why:** Devansh's review: "w/c is weird and not intuitive", "MRR should be
   consistent", and a list of near-identical weekly numbers makes the reader do the maths.
+
+## D40. Every table a person sees explains itself
+- **Chose:** custom SQL must name its columns in words and carry a title (the tool refuses
+  "n", "cnt", "win" and the like, and Claude retries); long results are pivoted into the
+  usual comparison layout; a "chart" that only repeats the finding's own table is dropped;
+  lowercase values are capitalised for display.
+- **Why:** Devansh found a table with headers "win" and "n" shown twice. Readers should
+  never need the SQL to read a table.
+
+## D41. Analyses are kept, not replaced
+- **Chose:** a follow-up, a new question or a change to the plan or cleaning saves the
+  current analysis with its report and deck (report_1, report_2 ...). A combined report
+  and deck can be built from findings picked across analyses, with no new AI text.
+- **Why:** people want the first report and the follow-ups, and to reuse charts across them.
+
+## D42. The dashboard is a multi-page report, and the app shares the house style
+- **Chose:** one dashboard tab per table with metrics over time, an Overview and a Data
+  quality tab; code-written takeaway lines; a month picker. The Streamlit app gets the same
+  palette and font through its theme file, plus a little CSS on stable hooks only.
+- **Why:** a single page of bare charts didn't say anything; heavy CSS would break on
+  Streamlit updates.
