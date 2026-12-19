@@ -796,19 +796,12 @@ def stage_done() -> None:
                 for s in result.sql:
                     st.code(s, language="sql")
 
-    st.subheader("Dashboard export")
-    st.write("An interactive HTML file for exploring the clean data: KPI cards, each metric over time and by each "
-             "dimension, with filters. Built by code from the approved metrics, so it costs nothing. It opens offline "
-             "and can be emailed.")
-    if st.button("Build the dashboard"):
-        with st.spinner("Adding up the clean tables..."):
-            try:
-                orchestrator.export_dashboard(state)
-            except ValueError as e:
-                st.error(str(e))
-    if state.dashboard_path is not None and state.dashboard_path.exists():
-        st.download_button("Download the dashboard (HTML)", data=state.dashboard_path.read_bytes(),
-                           file_name=f"dashboard_{state.run_id}.html", mime="text/html")
+    st.subheader("Dashboard")
+    st.write("Explore the clean data before asking anything: KPIs, trends and breakdowns with filters, one tab per "
+             "subject area. Built by code from the approved metrics, so it costs nothing. The pop-up has a download "
+             "button for the offline HTML file, which can be emailed.")
+    if st.button("📊 Open dashboard", key="open_dash_clean"):
+        open_dashboard()
 
     st.divider()
     if st.button("Continue: ask a question", type="primary"):

@@ -112,9 +112,8 @@ def test_click_through_every_stage(app):
     assert state.steps[-1].step_id == "u1" and state.steps[-1].output_table   # your action ran, last
     assert state.issue_actions[1]["action"] == "flag"
 
-    click(at, "Build the dashboard")  # Day 5: code-only export, no Claude call
+    click(at, "📊 Open dashboard")  # code-only, no Claude call; opens in a pop-up with its download button
     assert at.session_state["state"].dashboard_path.exists()
-    assert any(b.label == "Download the dashboard (HTML)" for b in at.get("download_button"))
 
     click(at, "Run tool")  # breakdown_by with example arguments
     assert not at.error
