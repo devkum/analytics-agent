@@ -4,7 +4,15 @@ Upload raw CSVs from any business, ask a question in plain English, and get back
 a validated dataset, the SQL behind every number, a data quality report, and a
 management report. The AI explains and chooses; code calculates and checks.
 
-> Status: **Day 5 of the build: review controls and exports.** Every quality issue gets
+> Status: **Day 6 of the build: analysis that reads like an analyst wrote it.** Changes are
+> explained in percentage points ("Pune took 9.9 pts off; without Pune, revenue would have
+> grown 4.2%"), the agent can drill into a segment with filters, the writing is checked for
+> house style, charts are sized to their content, and the PowerPoint export is a clean
+> business deck. Also: an Open dashboard button on the report page, a clean-data download
+> with a cleaning log, Claude's recommended fix per quality issue, and a second demo dataset
+> (a SaaS subscription business).
+>
+> Day 5: **review controls and exports.** Every quality issue gets
 > an action you pick, metrics can be defined in plain English, an Ask Claude box and info
 > icons help at each checkpoint, finished steps are clickable in the sidebar, and the
 > results export to PowerPoint and to an offline dashboard with filters.
@@ -54,8 +62,9 @@ streamlit run app.py
 python run_day2.py
 # Day 3: the whole pipeline plus one question to the analytics agent
 python run_day3.py                  # cheap test run on Haiku; add --model sonnet for Sonnet
-# Day 4 and 5: everything, end to end: runs/<run_id>/report.html, report.pptx and dashboard.html
+# Day 4 to 6: everything, end to end: runs/<run_id>/report.html, report.pptx and dashboard.html
 python run_day4.py
+python run_day4.py --demo saas      # Day 6: the same pipeline on the SaaS demo
 ```
 
 ## What is in the project so far
@@ -97,7 +106,10 @@ python run_day4.py
 | `agents/metric_agent.py` | Day 5: define or edit a metric in plain English; code checks it |
 | `agents/helper_agent.py` | Day 5: the read-only Ask Claude box at each checkpoint |
 | `core/glossary.py` | Day 5: the one-line meanings behind the info icons |
-| `run_day4.py` | The whole pipeline from the terminal, ending with report.html |
+| `core/writing.py` | Day 6: the house style check (no "I", no "% of the change", no filler) |
+| `core/export_clean.py` | Day 6: the clean data as a ZIP of CSVs with a cleaning log |
+| `data/generate_saas.py` | Day 6: fake SaaS data (accounts, MRR, usage, tickets) with a planted MRR drop |
+| `run_day4.py` | The whole pipeline from the terminal, ending with report.html (`--demo saas` for the SaaS data) |
 | `tests/` | Automated checks that the code does what we claim |
 | `docs/ARCHITECTURE.md` | The pipeline diagram, where things live, and the safety layers |
 | `docs/DECISIONS.md` | Short records of each design decision and why |

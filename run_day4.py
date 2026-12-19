@@ -5,6 +5,7 @@ automatically, and writing the HTML report.
     python run_day4.py                      # Haiku (cheap), the demo question
     python run_day4.py --model sonnet       # better reasoning, about 20x the cost
     python run_day4.py --question "Which acquisition channel brings the highest-value customers?"
+    python run_day4.py --demo saas          # Day 6: the SaaS demo (asks why MRR fell in November)
 
 It does everything run_day3.py does, then:
   7. works out the KPI cards and asks Claude to pick a chart per finding
@@ -16,6 +17,10 @@ Day 5 additions: if the agent runs out of tool calls with items unanswered, it
 continues once automatically (like clicking Continue in the app); the report
 also comes as runs/<run_id>/report.pptx; and runs/<run_id>/dashboard.html is
 the interactive dashboard (code only, free).
+
+Day 6: --demo saas runs the second demo dataset, and the deck is the new
+business-style PowerPoint (title, executive summary, a slide per finding,
+next steps, appendix).
 
 Use the web app (streamlit run app.py) to review and edit at the checkpoints.
 Needs an API key in .env. Two more Haiku calls than Day 3: well under a cent.
@@ -33,6 +38,7 @@ from core.llm import LLM, LLMError
 QUESTION = ("Why did revenue decline in November compared with October, "
             "and which cities and product categories drove it?")
 MODELS = {"sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+SAAS_QUESTION = "Why did MRR fall in November compared with October, and which regions and plans drove it?"
 
 
 def heading(text: str) -> None:
@@ -42,13 +48,25 @@ def heading(text: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the whole pipeline and write the HTML report.")
     parser.add_argument("--model", choices=MODELS, default="haiku")
-    parser.add_argument("--question", default=QUESTION)
+    parser.add_argument("--question", default=None, help="Defaults to the demo's own question")
+    parser.add_argument("--demo", choices=["ecommerce", "saas"], default="ecommerce")
     parser.add_argument("--budget", type=float, default=config.RUN_BUDGET_USD, help="US dollars for the whole run")
     args = parser.parse_args()
     model = MODELS[args.model]
+    if args.demo == "saas":
+        from data.generate_saas import generate as generate_saas
+        folder = config.SAAS_DATA_DIR
+        if not list(folder.glob("*.csv")):
+            generate_saas(folder)
+    else:
+        folder = config.RAW_DATA_DIR
+        if not list(folder.glob("*.csv")):
+            from data.generate_ecommerce import generate
+            generate(folder)
+    args.question = args.question or (SAAS_QUESTION if args.demo == "saas" else QUESTION)
 
     heading("1-5. LOAD, SEMANTIC LAYER, QUALITY, CLEANING, PLAN (all auto-approved)")
-    state = orchestrator.start_run(config.RAW_DATA_DIR)
+    state = orchestrator.start_run(folder)
     try:
         llm = LLM(logger=state.logger, budget_usd=args.budget)
         orchestrator.propose_semantics(state, llm)
@@ -103,6 +121,7 @@ def main() -> None:
         return
     draft = state.report_draft
     print(fill(draft.title, state.report_numbers).upper())
+    print(*[f"  {i}. {fill(t, state.report_numbers)}" for i, t in enumerate(draft.key_takeaways, start=1)], sep="\n")
     print(fill(draft.executive_summary, state.report_numbers))
     print(*[f"  - {fill(r, state.report_numbers)}" for r in draft.recommendations], sep="\n")
     for p in state.report_problems:

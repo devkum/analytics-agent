@@ -248,3 +248,61 @@ and why. These double as interview answers.
 - **Why:** the same rule as a data pipeline: a change upstream makes downstream stale.
   The app never shows findings built on definitions that no longer exist, and looking
   never loses work.
+
+## D31. Contributions in percentage points, not "share of the change"
+- **Chose:** a breakdown gives each segment's change as points of the starting total
+  (Pune -8.7M on 87.5M = -9.9 pts), plus "the total without the biggest mover"
+  ("without Pune, revenue would have grown 4.2%"). The driver lines under tables are
+  written by code in that language.
+- **Considered:** share of the net change (the Day 3 to 5 approach).
+- **Why:** shares go past 100% whenever segments move in opposite directions ("149% of
+  the change"), which reads as a mistake. Points always add up to the headline % and are
+  how finance teams talk. Devansh flagged it after the first live runs.
+
+## D32. Filters on every metric tool, so the agent can drill in
+- **Chose:** compare_periods, breakdown_by, decompose_metric, trend and top_n take
+  optional filters ({"city": "Pune"}); breakdown_by can also split each segment's change
+  into volume and value. A dimension from another table is joined in the same safe way
+  as the breakdown dimension.
+- **Why:** "Pune fell" is a fact; "Pune orders handled by other partners held steady" is
+  a cause. Without filters the agent fell back on run_sql or stitched numbers from
+  separate comparisons, which read as guesswork.
+
+## D33. A house style checked by code
+- **Chose:** prompts ask for conclusion first, third person, data notes instead of "I
+  could not...". core/writing.py checks the findings and the report draft for first
+  person, "% of the change" and filler phrases, and sends problems back once, in the same
+  round as untraced numbers. What is left is shown as a warning; the reviewer decides.
+- **Why:** prompts alone drift. A cheap code check makes the style a rule, the same way
+  the provenance check makes "no invented numbers" a rule.
+
+## D34. The kind of question decides the framing
+- **Chose:** the plan records a question type (driver, comparison, trend, snapshot),
+  editable at checkpoint 3. It reaches the agent (which tools and lens to use), the
+  chart defaults (a bridge for driver questions, a ranking for comparisons, a line with
+  its turning point for trends) and the viz prompt.
+- **Why:** one fixed formula made every answer look the same. Analysts pick the
+  explanation to fit the question.
+
+## D35. One visual system for app, report, dashboard and deck
+- **Chose:** a muted palette (navy for totals, slate grey for context, one highlight
+  colour for the thing that matters), charts sized to their number of bars, months as
+  "Oct 2026", bridges from the old total to the new one, no pies. The PowerPoint export
+  was rebuilt as a business deck: action titles, one message per slide, an executive
+  summary with three takeaways, next steps and an appendix.
+- **Why:** Devansh judged the first deck "poorly generated". Consistency and one clear
+  highlight are what make output look professional rather than automatic.
+
+## D36. Claude recommends a fix per quality issue; you still decide (amends D28)
+- **Chose:** the quality agent suggests leave / exclude / flag / fill with a reason; code
+  keeps it only if that action makes sense for the issue; checkpoint 2 pre-selects it
+  unless Claude's own cleaning step already covers the issue. A choice to leave it is
+  remembered.
+- **Why:** every issue defaulting to "Leave" made the reviewer do all the thinking.
+
+## D37. A second demo dataset; no autonomous mode
+- **Chose:** a SaaS subscription demo (accounts, MRR invoices, weekly usage, tickets)
+  with its own planted story and quality issues, loaded through the unchanged pipeline.
+  The planned Supervised/Autonomous toggle was dropped.
+- **Why:** the SaaS demo proves the tool is domain-agnostic. Devansh's view on the
+  toggle: an AI can't analyse well without the reviewer's context, so the checkpoints stay.
