@@ -125,6 +125,7 @@ def validate_sql(
             return reject("Only loaded tables can appear in FROM, not functions.")
         name = table.name.lower()
         if name in cte_names:
+            derived_names.add(table.alias_or_name.lower())   # WITH act AS (...) ... FROM act AS a: 'a' is derived too
             continue
         if name not in catalog:
             known = ", ".join(sorted(catalog)) or "(none)"

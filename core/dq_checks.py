@@ -196,7 +196,7 @@ def check_unusual_values(con, profile: TableProfile) -> list[DQIssue]:
       robust z    more than 3.5 'typical deviations' from the median (MAD-based, so outliers can't hide themselves)
     The fences come from core/stats.py; DuckDB only supplies Q1, Q3, the median and the MAD.
     """
-    from core.stats import outlier_fences_from
+    from core.stats import outlier_fences_from, use_log_scale
 
     issues = []
     t = profile.table_name
@@ -213,13 +213,12 @@ def check_unusual_values(con, profile: TableProfile) -> list[DQIssue]:
             f"SELECT COUNT({c}), COUNT(DISTINCT {c}), COUNT(*) FILTER (WHERE {c} < 0), QUANTILE_CONT({c}, 0.1), "
             f"MEDIAN({c}), QUANTILE_CONT({c}, 0.9) FROM {t} WHERE {sane}").fetchone()
         p10, p50, p90 = (float(v or 0) for v in (p10, p50, p90))
-        skew = (p90 + p10 - 2 * p50) / (p90 - p10) if p90 > p10 else 0
         if not n or n < 30 or distinct < 10:
             continue   # too few rows, or a code/rating column (1-5 stars) where "unusual" means nothing
         # Money, seats and usage are naturally lopsided (many small values, a few big ones). For positive,
         # skewed columns the fences are set on the log scale, where 'big but normal' values sit inside them.
         # (Negative values are the 'negative_values' check's job; zeros are fine: LN(1 + value).)
-        logged = negative <= 0.01 * n and skew > 0.2
+        logged = use_log_scale(n, negative, p10, p50, p90)
         x = f"LN(1 + {c})" if logged else c
         if logged:
             sane += f" AND {c} >= 0"
