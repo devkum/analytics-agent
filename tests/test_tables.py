@@ -85,3 +85,11 @@ def test_period_and_points_formatting():
     assert format_period("2026-10") == "Oct 2026" and format_period("2026-10-01", "month") == "Oct 2026"
     assert format_period("2026-10-26", "week") == "w/c 26 Oct 2026" and format_period("Pune") == "Pune"
     assert format_pts(-10.04) == "-10.0 pts" and format_pts(3.25) == "+3.2 pts" or format_pts(3.25) == "+3.3 pts"
+
+
+def test_html_table_reads_in_dark_mode(tiny_db, tiny_context):
+    """Day 6: no fixed near-black text (it vanished on Streamlit's dark background); colours are inherited."""
+    t = finding_tables(finding("t3"), results(tiny_db, tiny_context), tiny_context)[0]
+    html = table_html(t)
+    assert "#191919" not in html and "color:#666" not in html
+    assert "color:inherit" in html
