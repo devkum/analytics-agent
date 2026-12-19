@@ -261,3 +261,18 @@ def test_signs_and_shares_read_like_a_person_wrote_them():
     assert unit_from_label("EMEA share of MRR lost (%)") == "share"
     assert format_value(74.3, "share") == "74%"
     assert format_change(0.01, "percent") == "0.0%" and format_change(-0.01, "percent") == "0.0%"
+
+
+def test_long_tables_shrink_then_continue_on_the_next_slide():
+    """A table too tall for its slide: font steps down, then splits; headers repeat, the Total stays last."""
+    from dashboard.tables import SummaryTable
+    from reports.slides import LEFT_W, Inches, fit_table
+    rows = [["Paid", "November invoice paid (retained)", "239", "180K"]] * 20 + [["Total", "", "500", "400K"]]
+    t = SummaryTable(title="t", header=["Status", "Outcome", "Accounts", "MRR"], rows=rows,
+                     numeric=[False, False, True, True])
+    size, parts = fit_table(t, LEFT_W, Inches(4))
+    assert size == 10 and len(parts) >= 2
+    assert sum(len(p.rows) for p in parts) == len(rows) and parts[-1].rows[-1][0] == "Total"
+    assert all(p.header == t.header for p in parts) and len(parts[-1].rows) > 1
+    short = SummaryTable(title="t", header=t.header, rows=rows[:3], numeric=t.numeric)
+    assert fit_table(short, LEFT_W, Inches(4)) == (12, [short])
