@@ -602,6 +602,14 @@ def finding_tables(finding, results: dict[str, ToolResult], context=None) -> lis
             t = split_table(breakdown, r, context, side)
             if t:
                 tables.append(t)
+    # Day 7: a statistical check the finding cites gets its own small table ("Is the change real?").
+    from dashboard.stats_tables import stats_table
+    for cid in ids:
+        if len(tables) >= 4:
+            break
+        extra = stats_table(cid, results[cid], context)
+        if extra:
+            tables.append(extra)
     if not tables:
         usable = [cid for cid in ids if results[cid].tool != "describe_table"]
         if usable:

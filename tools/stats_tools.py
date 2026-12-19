@@ -119,8 +119,8 @@ def check_change(con: duckdb.DuckDBPyConnection, context: DatasetContext, metric
         if periodic and min(len(da), len(db)) < 3 and not m.expression.strip().upper().startswith("COUNT("):
             # Monthly data (one invoice date per month): there are no swings inside a period to compare against.
             test = {"method": "none", "p_value": None,
-                    "verdict": "can't test at this grain: the data has one or two dates per period; use "
-                               "expected_range to compare with earlier periods instead"}
+                    "verdict": "can't test at this grain: the data has one or two dates per period, so compare "
+                               "with earlier periods instead (expected range)"}
             method = "no test: too few dates in a period to measure normal variation"
         elif periodic and not m.expression.strip().upper().startswith("COUNT("):
             # Weekly data: compare the weekly values themselves (no zero-filled days in between).
@@ -632,7 +632,8 @@ def retention_cohort(con: duckdb.DuckDBPyConnection, context: DatasetContext, ta
                                                      "condition": condition},
                       summary=summary, columns=["cohort", "size"] + [f"after_{k}" for k in range(1, periods + 1)],
                       rows=rows, row_count=len(rows), sql=[ran], tables_used=[source],
-                      note=f"after_k = % of the cohort active again k {grain}s after its first {grain}.")
+                      note=(f"after_k = % of the cohort active again k {grain}s after its first {grain}. The first "
+                            f"cohort also holds everyone already active when the data starts."))
 
 
 def funnel(con: duckdb.DuckDBPyConnection, context: DatasetContext, table: str, entity_column: str,
