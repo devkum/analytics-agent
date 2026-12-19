@@ -36,6 +36,8 @@ def format_value(value, unit: str = "") -> str:
         return str(value)
     if unit in ("percent", "%", "pct"):
         return f"{value:,.1f}%"
+    if unit == "share":   # a share of the losses or gains: whole percents, like the tables (95%)
+        return "under 1%" if 0 < value < 1 else f"{value:,.0f}%"
     if unit in ("pts", "points"):   # Day 6: an effect on the total, in % of the starting total
         return f"{value:.1f}%"
     return compact(float(value))
@@ -46,6 +48,8 @@ def format_change(value, unit: str = "") -> str:
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return format_value(value, unit)
     text = format_value(value, unit)
+    if text.lstrip("-").strip("0.,%") in ("", "K", "M", "B"):   # rounds to zero: no sign, e.g. 0.0% not +0.0%
+        return text.lstrip("-")
     return text if value <= 0 else "+" + text
 
 
@@ -54,7 +58,9 @@ def unit_from_label(label: str) -> str:
     lowered = label.lower()
     if "pts" in lowered or "point" in lowered:   # Day 6: before %, since "percentage points" contains "percent"
         return "pts"
-    return "percent" if "%" in lowered or "percent" in lowered or "pct" in lowered or "share" in lowered else ""
+    if "share" in lowered:
+        return "share"
+    return "percent" if "%" in lowered or "percent" in lowered or "pct" in lowered else ""
 
 
 # ---------------------------------------------------------------------------

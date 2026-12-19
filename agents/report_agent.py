@@ -67,9 +67,12 @@ def number_catalogue(result: AnalysisResult, provenance: list[ProvenanceIssue], 
 
 
 # Day 6: after a word that already says the direction, the sign goes: "fell 6.4%", never "fell -6.4%".
-DIRECTION_WORD = re.compile(r"\b(fell|fall|falls|dropped|drop|drops|declined|decline|declines|decreased|shrank|lost|"
-                            r"rose|rise|rises|grew|grow|grows|increased|gained|climbed|slipped|down|up)(\s+by)?\s*$",
-                            re.IGNORECASE)
+DIRECTION_WORD = re.compile(r"\b(fell|fall|falls|fallen|dropped|drop|drops|declined|decline|declines|decreased|shrank|"
+                            r"lost|cut|cuts|cutting|reduced|reducing|lowered|lowering|rose|rise|rises|risen|grew|grow|"
+                            r"grows|grown|increased|gained|climbed|slipped|added|adding|down|up)"
+                            r"(\s+[\w'-]+){0,3}?(\s+(by|only|just))+\s*$|\b(fell|fall|falls|fallen|dropped|drop|"
+                            r"declined|decreased|shrank|lost|rose|rise|risen|grew|grown|increased|gained|climbed|slipped|"
+                            r"down|up)\s*$", re.IGNORECASE)
 
 
 def fill(text: str, numbers: list[ReportNumber]) -> str:
