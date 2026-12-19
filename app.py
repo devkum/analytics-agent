@@ -1220,7 +1220,7 @@ def dashboard_dialog() -> None:
     built by code from the clean tables, no AI, nothing new calculated.
     """
     state = ss.state
-    st.components.v1.html(state.dashboard_path.read_text(encoding="utf-8"), height=820, scrolling=True)
+    st.iframe(state.dashboard_path, height=820)   # the dashboard HTML is written by our own template, not by AI
     st.download_button("Download the dashboard (HTML)", data=state.dashboard_path.read_bytes(),
                        file_name=f"dashboard_{state.run_id}.html", mime="text/html", key="dash_dl_dialog")
 
