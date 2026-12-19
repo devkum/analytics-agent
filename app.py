@@ -323,7 +323,7 @@ def stage_load() -> None:
         st.write("Two fake businesses, June to November 2026, to show the tool works for any industry.")
         st.caption("**Online shop:** orders, customers, products and deliveries. Try: *Why did revenue fall in "
                    "November compared with October?*")
-        if st.button("Use the demo e-commerce data", type="primary"):
+        if st.button("Use the demo e-commerce data"):
             if not list(config.RAW_DATA_DIR.glob("*.csv")):
                 generate(config.RAW_DATA_DIR)
             start(config.RAW_DATA_DIR)
