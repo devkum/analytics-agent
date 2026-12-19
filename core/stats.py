@@ -222,21 +222,37 @@ def welch_test(a: list[float], b: list[float]) -> dict:
     if len(a) < 2 or len(b) < 2:
         return {"method": "Welch t-test", "n_a": len(a), "n_b": len(b), "p_value": None,
                 "verdict": "not enough data to test"}
-    ma, mb, va, vb = mean(a), mean(b), stdev(a) ** 2, stdev(b) ** 2
-    se2 = va / len(a) + vb / len(b)
+    return welch_from_summary(mean(a), stdev(a) ** 2, len(a), mean(b), stdev(b) ** 2, len(b))
+
+
+def welch_from_summary(ma: float, va: float, na: int, mb: float, vb: float, nb: int) -> dict:
+    """Welch's t-test from each group's average, variance and size (what SQL's AVG, VAR_SAMP and COUNT give)."""
+    if na < 2 or nb < 2 or None in (ma, mb, va, vb):
+        return {"method": "Welch t-test", "n_a": na, "n_b": nb, "p_value": None, "verdict": "not enough data to test"}
+    se2 = va / na + vb / nb
     diff = mb - ma
     if se2 == 0:
         p = 1.0 if diff == 0 else 0.0
-        return {"method": "Welch t-test", "n_a": len(a), "n_b": len(b), "mean_a": ma, "mean_b": mb,
+        return {"method": "Welch t-test", "n_a": na, "n_b": nb, "mean_a": ma, "mean_b": mb,
                 "difference": diff, "ci_low": diff, "ci_high": diff, "p_value": p, "verdict": verdict(p)}
     se = math.sqrt(se2)
-    df = se2 ** 2 / ((va / len(a)) ** 2 / (len(a) - 1) + (vb / len(b)) ** 2 / (len(b) - 1))
+    df = se2 ** 2 / ((va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1))
     t = diff / se
     p = t_two_sided_p(t, df)
     half = t_critical(df) * se
-    return {"method": "Welch t-test", "n_a": len(a), "n_b": len(b), "mean_a": ma, "mean_b": mb,
+    return {"method": "Welch t-test", "n_a": na, "n_b": nb, "mean_a": ma, "mean_b": mb,
             "difference": diff, "ci_low": diff - half, "ci_high": diff + half, "t": t, "df": df,
             "p_value": p, "verdict": verdict(p)}
+
+
+def use_log_scale(n: int, negative: int, p10: float, p50: float, p90: float) -> bool:
+    """
+    Should outlier fences be set on the log scale? Yes for lopsided, (almost) never-negative numbers such as
+    money, seats or usage, where many values are small and a few are big but normal. Lopsidedness comes from
+    percentiles ((p90 + p10 - 2 x median) / (p90 - p10)), so the outliers being hunted can't fake it.
+    """
+    skew = (p90 + p10 - 2 * p50) / (p90 - p10) if p90 > p10 else 0
+    return negative <= 0.01 * n and skew > 0.2
 
 
 def proportion_test(hits_a: int, n_a: int, hits_b: int, n_b: int) -> dict:
@@ -275,10 +291,10 @@ def count_test(count_a: float, count_b: float, exposure_a: float = 1, exposure_b
 # ---------------------------------------------------------------------------
 
 
-def expected_range(history: list[float], value: float) -> dict:
+def expected_range(history: list[float], value: float, width: float = 3.0) -> dict:
     """
     What is normal for this metric, judged from its own recent past? The typical value is the median of
-    the history; the normal range is median +- 3 robust deviations (MAD-based), which a single odd period
+    the history; the normal range is median +- 3 (width) robust deviations (MAD-based), which a single odd period
     can't stretch. Says whether the new value sits outside it, and how far.
     """
     h = [v for v in history if v is not None]
@@ -287,7 +303,7 @@ def expected_range(history: list[float], value: float) -> dict:
     med = median(h)
     mad = median([abs(v - med) for v in h])
     spread = mad / 0.6745 if mad > 0 else (pstdev(h) or abs(med) * 0.01 or 1)
-    low, high = med - 3 * spread, med + 3 * spread
+    low, high = med - width * spread, med + width * spread
     z = (value - med) / spread
     inside = low <= value <= high
     return {"periods": len(h), "typical": med, "low": low, "high": high, "value": value, "robust_z": round(z, 2),
