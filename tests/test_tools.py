@@ -36,14 +36,19 @@ def test_compare_periods(tiny_db, tiny_context):
     assert "status = 'delivered'" in r.sql[0]  # the approved definition was used (cancelled O5 excluded)
 
 
-def test_breakdown_by_city_shares_add_up(tiny_db, tiny_context):
+def test_breakdown_by_city_contributions_add_up(tiny_db, tiny_context):
     r = run("breakdown_by", tiny_context, tiny_db, metric="revenue", dimension="city",
             period_a="2026-10", period_b="2026-11")
     by_city = {row["segment"]: row for row in r.rows}
     assert by_city["Pune"]["change"] == -200 and by_city["Delhi"]["change"] == 700
-    assert by_city["Pune"]["share_of_change_pct"] == -40.0
-    assert by_city["Delhi"]["share_of_change_pct"] == 140.0
-    assert sum(row["share_of_change_pct"] for row in r.rows) == pytest.approx(100)
+    # Day 6: contribution in points of October's total (1000): Pune -200/1000 = -20 pts, Delhi +70 pts
+    assert by_city["Pune"]["contribution_pts"] == -20.0
+    assert by_city["Delhi"]["contribution_pts"] == 70.0
+    # ...and they add up to the total % change (+50%), with no "140% of the change" anywhere
+    assert sum(row["contribution_pts"] for row in r.rows) == pytest.approx(r.summary["total_pct_change"]) == 50
+    s = r.summary
+    assert s["top_segment"] == "Delhi" and s["others_contribution_pts"] == -20.0
+    assert s["pct_change_without_top"] == pytest.approx(-66.67)   # Pune alone: 300 -> 100
     assert r.rows[0]["segment"] == "Delhi"  # biggest change first
     assert all(row["small_sample"] for row in r.rows)  # tiny data is flagged
 
@@ -58,7 +63,7 @@ def test_breakdown_joins_dimension_from_another_table(tiny_db, tiny_context):
 def test_non_additive_metric_has_no_shares(tiny_db, tiny_context):
     r = run("breakdown_by", tiny_context, tiny_db, metric="avg_order_value", dimension="city",
             period_a="2026-10", period_b="2026-11")
-    assert all(row["share_of_change_pct"] is None for row in r.rows)
+    assert all(row["contribution_pts"] is None for row in r.rows)
     assert "not additive" in r.note
 
 
@@ -78,7 +83,7 @@ def test_trend_by_month(tiny_db, tiny_context):
 
 def test_top_n_and_distribution(tiny_db, tiny_context):
     r = run("top_n", tiny_context, tiny_db, metric="revenue", dimension="city", period="2026-11", n=1)
-    assert r.rows == [{"segment": "Delhi", "value": 1400, "row_count": 4, "small_sample": True}]
+    assert r.rows == [{"segment": "Delhi", "value": 1400, "row_count": 4, "small_sample": True, "share_pct": 93.33}]
 
     d = run("distribution", tiny_context, tiny_db, column="amount")
     assert d.summary["n"] == 10 and d.summary["max"] == 999
@@ -127,3 +132,49 @@ def test_every_tool_is_registered_with_a_description():
     assert set(TOOLS) == {"describe_table", "run_sql", "compare_periods", "breakdown_by",
                           "decompose_metric", "trend", "distribution", "top_n"}
     assert all(len(t.description) > 30 for t in TOOLS.values())
+
+
+def test_filters_drill_into_one_segment(tiny_db, tiny_context):
+    """Day 6: the same tools on a slice of the data ('Pune only'), including a dimension from another table."""
+    r = run("compare_periods", tiny_context, tiny_db, metric="revenue", period_a="2026-10", period_b="2026-11",
+            filters={"city": "Pune"})
+    assert (r.summary["value_a"], r.summary["value_b"]) == (300, 100)
+    assert r.summary["filter"] == "city = Pune"
+    b = run("breakdown_by", tiny_context, tiny_db, metric="revenue", dimension="products.category",
+            period_a="2026-10", period_b="2026-11", filters={"city": ["Pune", "Delhi"]})
+    assert sum(row["value_a"] for row in b.rows) == 1000   # both cities = everything
+    bad = run_tool("compare_periods", {"metric": "revenue", "period_a": "2026-10", "period_b": "2026-11",
+                                       "filters": {"planet": "Mars"}}, tiny_context, tiny_db)
+    assert "Unknown dimension 'planet'" in bad.error
+
+
+def test_breakdown_with_volume_and_value(tiny_db, tiny_context):
+    r = run("breakdown_by", tiny_context, tiny_db, metric="revenue", dimension="city", period_a="2026-10",
+            period_b="2026-11", count_metric="order_count")
+    for row in r.rows:   # the two effects always add up to the segment's change
+        assert row["volume_effect"] + row["value_effect"] == pytest.approx(row["change"])
+
+
+def test_decompose_finds_its_count_metric_and_gives_points(tiny_db, tiny_context):
+    r = run("decompose_metric", tiny_context, tiny_db, total_metric="revenue", period_a="2026-10", period_b="2026-11")
+    assert r.args["count_metric"] == "order_count"
+    assert r.summary["count_effect_pts"] == 25.0 and r.summary["average_effect_pts"] == 25.0   # 250 / 1000
+
+
+def test_trend_turning_points(tiny_db, tiny_context):
+    r = run("trend", tiny_context, tiny_db, metric="revenue", start="2026-10", end="2026-11")
+    assert r.summary["peak_period"] == "2026-11-01" and r.summary["biggest_move"] == 500
+    assert r.summary["overall_pct_change"] == 50.0
+
+
+def test_top_n_shares_of_total(tiny_db, tiny_context):
+    r = run("top_n", tiny_context, tiny_db, metric="revenue", dimension="city", period="2026-11")
+    assert {row["segment"]: row["share_pct"] for row in r.rows} == {"Delhi": pytest.approx(93.33), "Pune": pytest.approx(6.67)}
+
+
+def test_turning_points_leave_out_a_part_covered_last_week():
+    from tools.generic import turning_points
+    rows = [{"period": f"w{i}", "value": 100.0, "row_count": 70} for i in range(5)]
+    rows.append({"period": "w5", "value": 10.0, "row_count": 10})   # a week with one day of data
+    tp = turning_points(rows)
+    assert tp["partial_periods_left_out"] == ["w5"] and tp["low_value"] == 100.0

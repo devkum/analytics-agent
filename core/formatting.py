@@ -49,3 +49,43 @@ def unit_from_label(label: str) -> str:
     """Guess the unit of a finding's number from its label: '... change %' -> percent, otherwise a plain number."""
     lowered = label.lower()
     return "percent" if "%" in lowered or "percent" in lowered or "pct" in lowered or "share" in lowered else ""
+
+
+# ---------------------------------------------------------------------------
+# Day 6: periods and contributions written for people
+# ---------------------------------------------------------------------------
+
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def format_period(text, grain: str = "") -> str:
+    """
+    '2026-10' -> 'Oct 2026';  '2026-10-01' -> 'Oct 2026' for a monthly grain,
+    '26 Oct 2026' for a daily one and 'w/c 26 Oct 2026' (week commencing) for a weekly one.
+    Anything else (a date range, a city) comes back unchanged.
+    """
+    s = str(text).strip()
+    if ".." in s:   # a date range: '2026-10-01..2026-10-15' -> '1 Oct 2026 to 15 Oct 2026'
+        a, b = s.split("..", 1)
+        return f"{format_period(a, 'day')} to {format_period(b, 'day')}"
+    parts = s[:10].split("-")
+    try:
+        if len(s) == 7 and len(parts) == 2:
+            return f"{MONTHS[int(parts[1]) - 1]} {int(parts[0])}"
+        if len(s) >= 10 and len(parts) == 3 and s[4] == "-" and s[7] == "-":
+            year, month, day = (int(x) for x in parts)
+            if grain == "month" or (not grain and day == 1):
+                return f"{MONTHS[month - 1]} {year}"
+            prefix = "w/c " if grain == "week" else ""
+            return f"{prefix}{day} {MONTHS[month - 1]} {year}"
+    except (ValueError, IndexError):
+        pass
+    return s
+
+
+def format_pts(value) -> str:
+    """A contribution in percentage points: -10.0 -> '-10.0 pts', 3.25 -> '+3.3 pts'."""
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "n/a"
+    sign = "+" if value > 0 else ""
+    return f"{sign}{value:.1f} pts"

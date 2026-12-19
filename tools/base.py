@@ -12,6 +12,8 @@ This file holds the pieces every tool needs:
   parse_period      "2026-10" -> 1 Oct 2026 up to (not including) 1 Nov 2026
   metric_base_sql   the SQL that attaches a dimension (e.g. category) to a metric's table
   run_query         SQL guard + read-only execution + tidy rows
+  Filter            (Day 6) 'only Pune': the same tools on a slice of the data
+  contribution_pts  (Day 6) a segment's change in percentage points of the starting total
 """
 
 import math
@@ -126,39 +128,91 @@ def join_keys(context: DatasetContext, metric_table: str, dim_table: str) -> tup
     raise ToolError(f"There is no approved join between '{metric_table}' and '{dim_table}'.")
 
 
-def metric_base_sql(con, context: DatasetContext, metric: MetricDef, dimension: ColumnInfo | None = None) -> tuple[str, list[str]]:
+def _attach(context: DatasetContext, con, metric: MetricDef, dim: ColumnInfo, alias: str, n: int) -> tuple[str, str, str | None]:
+    """(select expression, join SQL, extra table) that adds one dimension to the metric's rows as `alias`."""
+    if dim.table == metric.table:
+        return f"m.{q(dim.column)} AS {alias}", "", None
+    m_key, d_key = join_keys(context, metric.table, dim.table)
+    d_table = resolve_table(con, dim.table)
+    join = (f" LEFT JOIN (SELECT {q(d_key)} AS join_key, ANY_VALUE({q(dim.column)}) AS value "
+            f"FROM {d_table} GROUP BY {q(d_key)}) AS d{n} ON m.{q(m_key)} = d{n}.join_key")
+    return f"d{n}.value AS {alias}", join, d_table
+
+
+def metric_base_sql(con, context: DatasetContext, metric: MetricDef, dimension: ColumnInfo | None = None,
+                    filters: list["Filter"] | None = None) -> tuple[str, list[str]]:
     """
     A WITH clause named "base": the metric's table, plus a column called
-    "segment" holding the dimension when one is asked for.
+    "segment" holding the dimension when one is asked for, and columns f0, f1, ...
+    holding each filter's dimension (Day 6), so a tool can say "Pune only".
 
-    If the dimension lives in another table (category is in products, revenue
+    If a dimension lives in another table (category is in products, revenue
     in orders), it is joined in through the approved relationship. The other
     table is first reduced to one row per key (ANY_VALUE ... GROUP BY key), so
     a duplicate key there can never double count the metric. Analogy: a VLOOKUP
     that always returns exactly one match.
     """
     m_table = resolve_table(con, metric.table)
-    if dimension is None:
-        return f"WITH base AS (SELECT * FROM {m_table})", [m_table]
-    if dimension.table == metric.table:
-        return f"WITH base AS (SELECT *, {q(dimension.column)} AS segment FROM {m_table})", [m_table]
-
-    m_key, d_key = join_keys(context, metric.table, dimension.table)
-    d_table = resolve_table(con, dimension.table)
-    sql = (
-        f"WITH base AS (SELECT m.*, d.segment FROM {m_table} AS m LEFT JOIN "
-        f"(SELECT {q(d_key)} AS join_key, ANY_VALUE({q(dimension.column)}) AS segment "
-        f"FROM {d_table} GROUP BY {q(d_key)}) AS d ON m.{q(m_key)} = d.join_key)"
-    )
-    return sql, [m_table, d_table]
+    selects, joins, tables = ["m.*"], "", [m_table]
+    wanted = ([("segment", dimension)] if dimension is not None else []) + \
+             [(f"f{i}", f.dimension) for i, f in enumerate(filters or [])]
+    for n, (alias, dim) in enumerate(wanted):
+        select, join, extra = _attach(context, con, metric, dim, alias, n)
+        selects.append(select)
+        joins += join
+        if extra and extra not in tables:
+            tables.append(extra)
+    return f"WITH base AS (SELECT {', '.join(selects)} FROM {m_table} AS m{joins})", tables
 
 
-def period_filter(metric: MetricDef, time_col: str, start: date, end: date) -> str:
-    """WHERE conditions for one period plus the metric's own business filter."""
+# ---------------------------------------------------------------------------
+# Filters (Day 6): "only Pune", "only delivery partner DP03"
+#
+# An analyst never stops at "Pune fell". The next question is always "within
+# Pune, what fell?", which needs the same tools on a slice of the data. A filter
+# is {dimension: value} or {dimension: [values]}, e.g. {"city": "Pune"}.
+# ---------------------------------------------------------------------------
+
+class Filter(BaseModel):
+    dimension: ColumnInfo
+    values: list[str]
+
+    @property
+    def label(self) -> str:
+        return f"{self.dimension.column} = {' or '.join(self.values)}"
+
+
+def parse_filters(context: DatasetContext, filters: dict | None) -> list[Filter]:
+    """{"city": "Pune"} -> [Filter(city, ["Pune"])], checking every dimension name."""
+    out = []
+    for name, values in (filters or {}).items():
+        values = values if isinstance(values, list) else [values]
+        if not values:
+            raise ToolError(f"Filter '{name}' has no values.")
+        out.append(Filter(dimension=get_dimension(context, name), values=[str(v) for v in values]))
+    return out
+
+
+def filters_where(filters: list[Filter]) -> str:
+    """' AND CAST(f0 AS VARCHAR) IN ('Pune')' for each filter (text compare, so numbers and dates work too)."""
+    sql = ""
+    for i, f in enumerate(filters):
+        listed = ", ".join("'" + v.replace("'", "''") + "'" for v in f.values)
+        sql += f" AND CAST(f{i} AS VARCHAR) IN ({listed})"
+    return sql
+
+
+def filters_label(filters: list[Filter]) -> str:
+    """'city = Pune; partner = DP03', or '' for no filters."""
+    return "; ".join(f.label for f in filters)
+
+
+def period_filter(metric: MetricDef, time_col: str, start: date, end: date, filters: list[Filter] | None = None) -> str:
+    """WHERE conditions for one period plus the metric's own business filter (and any Day 6 filters)."""
     where = f"{q(time_col)} >= DATE '{start}' AND {q(time_col)} < DATE '{end}'"
     if metric.filter:
         where += f" AND ({metric.filter})"
-    return where
+    return where + filters_where(filters or [])
 
 
 # ---------------------------------------------------------------------------
@@ -199,3 +253,20 @@ def pct_change(a: float | None, b: float | None) -> float | None:
     if a in (None, 0) or b is None:
         return None
     return round(100 * (b - a) / abs(a), 2)
+
+
+def contribution_pts(change: float | None, total_a: float | None) -> float | None:
+    """
+    Day 6: a part's change as percentage points of the STARTING total.
+
+        Pune changed by -8.77M; total revenue in October was 87.7M
+        -> Pune contributed -8.77 / 87.7 = -10.0 points to revenue growth.
+
+    Unlike "share of the change", these always add up to the total % change
+    (-6.7% = -10.0 points from Pune + 3.3 points from everyone else), never go
+    above 100% when parts move in opposite directions, and read the way a
+    finance team talks: "Pune took 10 points off growth".
+    """
+    if change is None or not total_a:
+        return None
+    return round(100 * change / abs(total_a), 2)
