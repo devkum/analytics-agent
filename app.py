@@ -1150,6 +1150,32 @@ def chart_options(n: int) -> dict:
     return options
 
 
+@st.dialog("Dashboard: explore the numbers", width="large")
+def dashboard_dialog() -> None:
+    """
+    Day 6: the interactive dashboard opened next to the report, so you can check a
+    number while you read. It is the same offline file as the Download button:
+    built by code from the clean tables, no AI, nothing new calculated.
+    """
+    state = ss.state
+    st.components.v1.html(state.dashboard_path.read_text(encoding="utf-8"), height=760, scrolling=True)
+    st.download_button("Download the dashboard (HTML)", data=state.dashboard_path.read_bytes(),
+                       file_name=f"dashboard_{state.run_id}.html", mime="text/html", key="dash_dl_dialog")
+
+
+def open_dashboard() -> None:
+    """Build the dashboard if it isn't built yet, then open it in a pop-up window over the page."""
+    state = ss.state
+    if state.dashboard_path is None or not state.dashboard_path.exists():
+        with st.spinner("Adding up the clean tables..."):
+            try:
+                orchestrator.export_dashboard(state)
+            except ValueError as e:
+                st.error(str(e))
+                return
+    dashboard_dialog()
+
+
 def stage_report() -> None:
     state, v = ss.state, ss.version
     run = state.analysis
@@ -1214,15 +1240,19 @@ def stage_report() -> None:
     if ss.get("report_ready") and state.report_path is not None:
         st.success(f"Report built: {state.report_path.name} in runs/{state.run_id}/. Open it in a browser; "
                    "Ctrl+P (Cmd+P on a Mac) saves it as a PDF.")
-        d1, d2 = st.columns(2)
+        d1, d2, d3 = st.columns(3)
         d1.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
                            file_name=f"report_{state.run_id}.html", mime="text/html")
         if state.slides_path is not None:
             d2.download_button("Export to PowerPoint (.pptx)", data=state.slides_path.read_bytes(),
                                file_name=f"report_{state.run_id}.pptx",
                                mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                               help="A title slide, a summary slide, then one slide per finding with its chart, "
-                                    "table and takeaway. The charts are real PowerPoint charts you can restyle.")
+                               help="A business deck: title, executive summary, one slide per finding with its "
+                                    "chart and what it means, next steps, and an appendix with the tables. The "
+                                    "charts are real PowerPoint charts you can restyle.")
+        if d3.button("📊 Open dashboard", help="Explore the clean data (KPIs, trends, breakdowns, filters) while you "
+                                              "read the report. Built by code, no AI cost."):
+            open_dashboard()
 
     ask_claude_box("Checkpoint 4: the report", report_page_text())
 
