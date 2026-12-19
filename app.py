@@ -39,7 +39,7 @@ import orchestrator
 from core.export_clean import clean_data_zip
 from core import cleaning
 from core.issue_actions import action_sql, actions_for, build_step, label_for
-from core.formatting import format_value, unit_from_label
+from core.formatting import format_value, tidy_numbers, unit_from_label
 from core.naming import label
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import analyst_items, estimate_continue_cost
@@ -1076,9 +1076,9 @@ def stage_findings() -> None:
         for n, f in enumerate(run.result.findings, start=1):
             with st.container(border=True):
                 st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
-                st.write(f.detail)
+                st.write(tidy_numbers(f.detail))
                 if f.next_check:
-                    st.caption(f"To settle it: {f.next_check}")
+                    st.caption(f"To settle it: {tidy_numbers(f.next_check)}")
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
                 # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
                 # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".

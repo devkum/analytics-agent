@@ -35,6 +35,8 @@ Library: python-pptx, which writes .pptx files from Python. Analogy: recording
 a macro that builds the deck, except the macro is code we can test.
 """
 
+import copy
+import re
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -43,14 +45,15 @@ from lxml import etree
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION, \
+    XL_TICK_MARK
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
 from agents.report_agent import ReportNumber, fill
-from core.formatting import format_change, format_period, format_value
+from core.formatting import format_change, format_period, format_value, tidy_numbers
 from core.naming import learn, words
 from dashboard.charts import bridge, bridge_range, chart_rows, is_change, is_number, series_name, unit_for
 from dashboard.tables import SummaryTable, finding_tables, formatted_rows, humanize
@@ -81,7 +84,7 @@ CONFIDENCE = {"established": "Established", "likely": "Likely", "not_established
 
 WIDTH, HEIGHT = Inches(13.333), Inches(7.5)   # 16:9, PowerPoint's default widescreen size
 MARGIN = Inches(0.6)
-TITLE_TOP, TITLE_H = Inches(0.7), Inches(1.0)   # bottom-anchored, so a two-line title grows upwards
+TITLE_TOP, TITLE_H = Inches(0.35), Inches(1.35)  # bottom-anchored (ends at 1.7"), so a long title grows upwards
 BODY_TOP = Inches(2.15)
 FOOTER_TOP = HEIGHT - Inches(0.5)
 CONTINUED_ROOM = FOOTER_TOP - Inches(0.6) - Inches(1.9)   # table room on a continuation slide
@@ -299,11 +302,21 @@ class Deck:
         background = slide.background.fill
         background.solid()
         background.fore_color.rgb = PAPER
-        if eyebrow:   # just above the title's first line, wherever a one- or two-line title starts
-            lines_h = text_height(no_period(title), SIZE_TITLE, CONTENT_W, line_spacing=1.33, char_w=0.5)
-            eyebrow_text(slide, eyebrow, MARGIN, max(Inches(0.35), TITLE_TOP + TITLE_H - lines_h - Inches(0.32)))
-        add_text(slide, no_period(title), MARGIN, TITLE_TOP, CONTENT_W, TITLE_H, size=SIZE_TITLE, bold=True,
-                 color=NAVY, anchor=MSO_ANCHOR.BOTTOM, space_after=0, head=True)
+        box = add_text(slide, no_period(title), MARGIN, TITLE_TOP, CONTENT_W, TITLE_H, size=SIZE_TITLE, bold=True,
+                       color=NAVY, anchor=MSO_ANCHOR.BOTTOM, space_after=0, head=True)
+        if eyebrow:
+            # The small orange label is the first paragraph of the title's own box, so it sits just above the
+            # title's first line however many lines the title wraps to, in PowerPoint, Keynote or Google Slides.
+            title_p = box.text_frame.paragraphs[0]
+            label_p = copy.deepcopy(title_p._p)
+            title_p._p.addprevious(label_p)
+            first = box.text_frame.paragraphs[0]
+            first.space_after = Pt(6)
+            first.line_spacing = 1.0
+            run = first.runs[0]
+            run.text = eyebrow.upper()
+            run.font.size, run.font.color.rgb, run.font.name = Pt(SIZE_CAPTION), ACCENT_TEXT, FONT
+            run.font._element.set("spc", "150")
         footer = source or f"Source: Analytics Agent, run {self.run_id}"
         add_text(slide, footer, MARGIN, FOOTER_TOP, CONTENT_W - Inches(0.8), Inches(0.3), size=SIZE_CAPTION,
                  color=MUTED)
@@ -376,6 +389,9 @@ def quiet_chart(chart, legend: bool = False, value_axis: bool = False) -> None:
     axis = chart.value_axis
     axis.visible = value_axis
     axis.has_major_gridlines = value_axis
+    if not value_axis:   # Google Slides draws a 'deleted' axis anyway, with raw numbers: hide its labels too
+        axis.tick_label_position = XL_TICK_LABEL_POSITION.NONE
+        axis.major_tick_mark = axis.minor_tick_mark = XL_TICK_MARK.NONE
     if value_axis:
         axis.major_gridlines.format.line.color.rgb = LINE
     axis.format.line.fill.background()
@@ -743,9 +759,95 @@ def lead_line(slide, text: str) -> Emu:
     top = BODY_TOP - Inches(0.3)
     if not text:
         return top + Inches(0.15)
-    h = text_height(text, SIZE_LEAD, CONTENT_W)
+    h = E(text_height(text, SIZE_LEAD, CONTENT_W) * RIGHT_SLACK)
     add_text(slide, text, MARGIN, top, CONTENT_W, h, size=SIZE_LEAD, color=MUTED, space_after=0)
     return E(top + h + Inches(0.3))
+
+
+def short(text: str, sentences: int = 2, max_words: int = 35) -> str:
+    """
+    Slide text is short (Devansh's review): the first sentences, up to about 35 words. The report keeps
+    the full text, and the full text also goes in the slide's speaker notes.
+    """
+    parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    kept = []
+    for part in parts[:sentences]:
+        if kept and len(" ".join(kept + [part]).split()) > max_words:
+            break
+        kept.append(part)
+    out = " ".join(kept)
+    if len(out.split()) > max_words + 15:   # one very long sentence: cut at a clause
+        out = re.split(r";\s+|,\s+(?:and|but|while|which)\s+", out)[0].rstrip(",;") + "."
+    return out
+
+
+RIGHT_SLACK = 1.05   # a little room to spare: Google Slides and Keynote set text slightly differently
+
+
+def right_column(slide, f, top, bottom) -> None:
+    """
+    A finding's right column: a white card with what it means and how sure we are, then a dark card with
+    what would settle it. Both texts are measured, and the sizes step down together (14 -> 11 pt) until
+    the two cards fit the space. If even 11 pt is too long, the card keeps the sentences that fit and the
+    full text goes in the speaker notes, so nothing ever spills out of a card or flips upside down.
+    """
+    pad = Inches(0.25)
+    x0, w0 = RIGHT_X - Inches(0.1), RIGHT_W + Inches(0.1)
+    x, w = x0 + pad, w0 - 2 * pad
+    space = bottom - top
+    head = Inches(0.45)
+    full = tidy_numbers(f.detail)
+    detail, settle = short(full), short(tidy_numbers(f.next_check or ""), sentences=1, max_words=30)
+    if detail != full:
+        slide.notes_slide.notes_text_frame.text = "What it means: " + full
+    gap = Inches(0.2) if settle else 0
+
+    def need(text, size):
+        return E(text_height(text, size, w, char_w=0.5) * RIGHT_SLACK)   # Inter averages about 0.48 em
+
+    def settle_h(size):
+        return need(settle, size) + Inches(0.4) + 2 * pad if settle else 0
+
+    size = SIZE_LABEL
+    for z in (SIZE_BODY, 13, SIZE_SMALL, SIZE_LABEL):
+        if 2 * pad + head + need(detail, z) + gap + settle_h(min(z, SIZE_SMALL + 1)) <= space:
+            size = z
+            break
+    settle_size = min(size, SIZE_SMALL + 1)
+    card_h = max(Inches(1.2), space - settle_h(settle_size) - gap)
+    room = card_h - 2 * pad - head
+    if need(detail, size) > room:   # still too long at the smallest size: keep whole sentences that fit
+        more = " (Full text in the speaker notes.)"
+        pieces = re.split(r"(?<=[.!?;])\s+", detail)   # whole sentences first, then clauses
+        kept = ""
+        for piece in pieces:
+            trial = (kept + " " + piece).strip()
+            if need(trial + more, size) > room:
+                break
+            kept = trial
+        if not kept:   # even the first sentence is too long: whole words that fit
+            for word in detail.split():
+                if need((kept + " " + word).strip() + "…" + more, size) > room:
+                    break
+                kept = (kept + " " + word).strip()
+            kept += "…"
+        slide.notes_slide.notes_text_frame.text = "What it means: " + full
+        detail = (kept[:-1] + "…" if kept.endswith(";") else kept) + more
+    panel(slide, x0, top, w0, card_h)
+    y = top + pad
+    section_label(slide, "WHAT IT MEANS", x, y, w, ACCENT_TEXT)
+    label = CONFIDENCE[f.confidence]
+    chip(slide, label, x + w - chip_width(label), y - Inches(0.03),
+         colour=NAVY if f.confidence == "established" else ACCENT_TEXT if f.confidence == "likely" else MUTED)
+    add_text(slide, detail, x, y + head, w, room, size=size, color=TEXT, space_after=0)
+    if settle:
+        y = top + card_h + gap
+        h = max(Inches(0.9), bottom - y)
+        panel(slide, x0, y, w0, h, colour=DARK)
+        add_text(slide, "TO SETTLE IT", x, y + pad, w, Inches(0.3), size=SIZE_SMALL, bold=True, color=ACCENT,
+                 space_after=0)
+        add_text(slide, settle, x, y + pad + Inches(0.4), w, h - 2 * pad - Inches(0.4), size=settle_size,
+                 color=WHITE, space_after=0)
 
 
 def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
@@ -761,7 +863,9 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     if spec is not None and spec.chart_type == "table":
         spec = None   # the finding's own table shows these rows; never show them twice
     # The code-written takeaway ("Revenue fell 6.4%. Of the revenue lost, 95% came from Pune...") under the title.
-    top = lead_line(slide, " ".join(x for x in (link, next((t.driver for t in tables if t.driver), "")) if x))
+    # Kept to two short sentences: the story's link (combined report) and the driver line's first sentence.
+    driver = next((t.driver for t in tables if t.driver), "")
+    top = lead_line(slide, " ".join(x for x in (short(link, 1, 25), short(driver, 1 if link else 2, 30)) if x))
     bottom = FOOTER_TOP - Inches(0.25)
     note, continuations = "", []
     if spec is not None:
@@ -778,29 +882,7 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
 
     # Right column: a white card with what it means and how sure we are, then a dark card with what would
     # settle it. Each block's height is measured from its text, so nothing overlaps.
-    pad = Inches(0.25)
-    x0, w0 = RIGHT_X - Inches(0.1), RIGHT_W + Inches(0.1)
-    x, w = x0 + pad, w0 - 2 * pad
-    settle_h = (text_height(f.next_check, SIZE_SMALL + 1, w) + Inches(0.45) + 2 * pad) if f.next_check else 0
-    gap = Inches(0.2) if f.next_check else 0
-    card_h = bottom - top - settle_h - gap
-    panel(slide, x0, top, w0, card_h)
-    y = top + pad
-    section_label(slide, "WHAT IT MEANS", x, y, w, ACCENT_TEXT)
-    label = CONFIDENCE[f.confidence]
-    chip(slide, label, x + w - chip_width(label), y - Inches(0.03),
-         colour=NAVY if f.confidence == "established" else ACCENT_TEXT if f.confidence == "likely" else MUTED)
-    y += Inches(0.45)
-    room = top + card_h - pad - y
-    size = fit_size(f.detail, w, room)
-    add_text(slide, f.detail, x, y, w, room, size=size, color=TEXT, space_after=0)
-    if f.next_check:
-        y = top + card_h + gap
-        panel(slide, x0, y, w0, settle_h, colour=DARK)
-        add_text(slide, "TO SETTLE IT", x, y + pad, w, Inches(0.3), size=SIZE_SMALL, bold=True, color=ACCENT,
-                 space_after=0)
-        add_text(slide, f.next_check, x, y + pad + Inches(0.4), w, settle_h - 2 * pad - Inches(0.4),
-                 size=SIZE_SMALL + 1, color=WHITE, space_after=0)
+    right_column(slide, f, top, bottom)
     # A table too long for one slide even at the smallest size continues on the next slides (full width),
     # headers repeated, the Total row on the last part.
     for k, part in enumerate(continuations, start=2):

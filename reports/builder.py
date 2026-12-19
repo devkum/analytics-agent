@@ -25,7 +25,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
-from core.formatting import format_change, format_period, format_value, unit_from_label
+from core.formatting import format_change, format_period, format_value, tidy_numbers, unit_from_label
 from core.naming import learn
 from dashboard.tables import finding_tables, humanize, tables_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
@@ -69,8 +69,8 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
         if spec and "<div" in html:
             first_chart = False
         findings.append({
-            "headline": f.headline, "detail": f.detail, "confidence": CONFIDENCE[f.confidence],
-            "next_check": f.next_check, "role": story.get(n, ("", ""))[0], "link": story.get(n, ("", ""))[1],
+            "headline": f.headline, "detail": tidy_numbers(f.detail), "confidence": CONFIDENCE[f.confidence],
+            "next_check": tidy_numbers(f.next_check or ""), "role": story.get(n, ("", ""))[0], "link": story.get(n, ("", ""))[1],
             "tables": [tables_html(finding_tables(f, results, state.context))],
             "confidence_key": f.confidence, "chart": html, "chart_source": spec.source if spec else "",
             "numbers": [{"display": format_value(r.value, unit_from_label(r.label)), "label": r.label,

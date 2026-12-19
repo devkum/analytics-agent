@@ -167,7 +167,7 @@ def test_powerpoint_export(state):
     assert "Pune drove November" in titles[0]                             # title slide: the main conclusion
     assert "EXECUTIVE SUMMARY" in titles[1] and "Revenue" in titles[1]    # summary with the KPI cards
     finding = deck.slides[3]
-    assert texts(finding).startswith("FINDING 2 Pune lost the most revenue")   # label, then the action title
+    assert texts(finding).replace("\n", " ").startswith("FINDING 2 Pune lost the most revenue")   # label, then the action title
     assert "Pune lost the most revenue." not in texts(finding)
     assert "WHAT IT MEANS" in texts(finding)
     assert any("Recommended next steps" in t for t in titles)
