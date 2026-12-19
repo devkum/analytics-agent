@@ -39,7 +39,11 @@ class DescribeTableArgs(BaseModel):
 
 
 class RunSqlArgs(BaseModel):
-    sql: str = Field(description="One read-only SELECT query in DuckDB SQL.")
+    sql: str = Field(description="One read-only SELECT query in DuckDB SQL. Name every output column in words "
+                                 "(COUNT(*) AS orders, not n), and label periods with real dates "
+                                 "('Before 1 Nov 2026', 'From 1 Nov 2026'), never A/B.")
+    title: str = Field(description="What the result shows, as a table title a manager understands, e.g. "
+                                   "'Pune orders by status, before and after 1 Nov 2026'.")
 
 
 FILTER_HELP = ("Optional. Only count rows where a dimension has these values, e.g. {\"city\": \"Pune\"} or "

@@ -89,3 +89,11 @@ def wrong_case(text: str) -> list[str]:
         if word != right and word not in found:
             found.append(word)
     return found
+
+
+def value_text(value) -> str:
+    """A text value as people read it: 'cancelled' -> 'Cancelled'. Codes (DP03), mixed case and '(blank)' stay."""
+    text = "" if value is None else str(value)
+    if text and text[0].isalpha() and text == text.lower() and not text.startswith("("):
+        return text[0].upper() + text[1:]
+    return text

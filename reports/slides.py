@@ -446,19 +446,6 @@ def add_table(slide, t: SummaryTable, left, top, width, size: int = 12):
     return shape
 
 
-def spec_table(spec: ChartSpec, result, context) -> SummaryTable:
-    """A 'table' chart spec as a SummaryTable, so it is drawn the same way as the findings tables."""
-    rows = formatted_rows(result, context, chart_rows(spec, result)[:10])
-    columns = [c for c in result.columns if c != "small_sample"][:6]
-    numeric = [any(is_number(r.get(c)) for r in result.rows) for c in columns]
-    return SummaryTable(title=spec.title, header=[humanize(c) for c in columns],
-                        rows=[[str(r.get(c, "")) for c in columns] for r in rows], numeric=numeric, sources=[spec.source])
-
-
-# ---------------------------------------------------------------------------
-# The slides
-# ---------------------------------------------------------------------------
-
 def title_slide(deck: Deck, title: str, question: str, approved_by: str) -> None:
     slide = deck.divider(title, question)
     add_text(slide, f"{datetime.now():%d %B %Y}  ·  Analytics Agent  ·  reviewed and approved by {approved_by}",
@@ -509,8 +496,7 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
                                             f"code to tool results {sources or 'n/a'}.")
     tables = finding_tables(f, results, state.context)
     if spec is not None and spec.chart_type == "table":
-        tables = [spec_table(spec, results[spec.source], state.context)]
-        spec = None
+        spec = None   # the finding's own table shows these rows; never show them twice
     # The code-written takeaway ("Revenue fell 6.4%. Pune alone took 9.9 pts off...") under the title.
     driver = next((t.driver for t in tables if t.driver), "")
     top = BODY_TOP - Inches(0.25)
