@@ -49,6 +49,8 @@
     details { border: none; padding: 0; } details > * { display: block; }
     h2 { break-after: avoid; }
   }
+.story-link{font-style:italic;color:#5F6B7A;margin:0 0 .3rem}
+.story-role{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:#A8500A;font-weight:700;margin:0}
 </style>
 </head>
 <body>
@@ -77,6 +79,8 @@
   <h2>Findings</h2>
   {% for f in findings %}
   <section class="finding">
+    {% if f.link %}<p class="story-link">{{ f.link }}</p>{% endif %}
+    {% if f.role %}<p class="story-role">{{ f.role }}</p>{% endif %}
     <h3>{{ loop.index }}. {{ f.headline }} <span class="badge {{ f.confidence_key }}">{{ f.confidence }}</span></h3>
     <p>{{ f.detail }}</p>
     {% if f.next_check %}<p class="next-check"><strong>To settle it:</strong> {{ f.next_check }}</p>{% endif %}

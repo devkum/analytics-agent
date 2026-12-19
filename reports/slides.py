@@ -688,14 +688,15 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     f = run.result.findings[n - 1]
     results = run.results_by_id
     sources = ", ".join(sorted({r.evidence for r in f.numbers}))
+    role, link = (getattr(run, "story", None) or {}).get(n, ("", ""))   # combined story mode only
     slide = deck.content(f.headline, source=f"Source: Analytics Agent, run {state.run_id}. Every number traced by "
                                             f"code to tool results {sources or 'n/a'}.",
-                         eyebrow=f"Finding {deck.finding}")
+                         eyebrow=f"Finding {deck.finding}" + (f"  ·  {role}" if role else ""))
     tables = finding_tables(f, results, state.context)
     if spec is not None and spec.chart_type == "table":
         spec = None   # the finding's own table shows these rows; never show them twice
     # The code-written takeaway ("Revenue fell 6.4%. Of the revenue lost, 95% came from Pune...") under the title.
-    top = lead_line(slide, next((t.driver for t in tables if t.driver), ""))
+    top = lead_line(slide, " ".join(x for x in (link, next((t.driver for t in tables if t.driver), "")) if x))
     bottom = FOOTER_TOP - Inches(0.25)
     note = ""
     if spec is not None:
@@ -867,7 +868,8 @@ def appendix(deck: Deck, state, keep: list[int]) -> None:
 
 
 def build_slides(state, draft: ReportDraft, numbers: list[ReportNumber], keep: list[int],
-                 charts: dict[int, ChartSpec], path: Path | None = None, approved_by: str = "the reviewer") -> Path:
+                 charts: dict[int, ChartSpec], path: Path | None = None, approved_by: str = "the reviewer",
+                 sections: list[tuple[str, str, list[int]]] | None = None) -> Path:
     """Write runs/<run_id>/report.pptx (or path) from the approved report and return where it is."""
     learn(state.context)
     deck = Deck(state.run_id)
@@ -876,10 +878,14 @@ def build_slides(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
     title_slide(deck, title, run.question, approved_by)
     takeaways = [fill(t, numbers) for t in draft.key_takeaways]
     summary_slide(deck, state, title, takeaways, fill(draft.executive_summary, numbers))
-    for n in keep:
-        deck.finding += 1
-        finding_slide(deck, state, n, charts.get(n))
-        split_slide(deck, state, n)
+    # sections (combined report, separate topics): a divider slide before each topic's findings
+    for topic, question, in_section in sections or [("", "", keep)]:
+        if topic:
+            deck.divider(topic, question, eyebrow="Topic")
+        for n in in_section:
+            deck.finding += 1
+            finding_slide(deck, state, n, charts.get(n))
+            split_slide(deck, state, n)
     next_steps_slide(deck, state, [fill(r, numbers) for r in draft.recommendations], keep)
     appendix(deck, state, keep)
     path = path or state.logger.path.parent / "report.pptx"

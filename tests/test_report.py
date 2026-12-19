@@ -213,6 +213,40 @@ def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: 
     html, pptx = build_combined(state, both, [(1, 1), (2, 1)])
     assert html.exists() and pptx.exists() and "Combined findings from 2 analyses" in html.read_text(encoding="utf-8")
 
+    # Story mode: Claude proposes the storyline, code checks it, and the report follows it.
+    from agents.story_agent import plan_problems, propose_story
+    from reports.combined import build_story
+    from schemas.story import StoryPlan
+    n1, n2 = len(both[0].analysis.result.findings), len(both[1].analysis.result.findings)
+    items = [{"analysis": 1, "finding": 1, "role": "overall"},
+             {"analysis": 2, "finding": 2, "role": "follow_up", "link": "To see why, the follow-up looked at partners."}]
+    dropped = [{"analysis": a, "finding": f, "reason": "It repeats a stronger finding."}
+               for a, n in ((1, n1), (2, n2)) for f in range(1, n + 1) if (a, f) not in {(1, 1), (2, 2)}]
+    good = {"relationship": "one_story", "main_analysis": 1, "title": "Pune drove the decline",
+            "summary": "Revenue fell because of Pune. The follow-up points to delivery partner DP03.",
+            "groups": [{"topic": "Revenue decline", "question": "Why did revenue fall?", "items": items}],
+            "dropped": dropped}
+    bad = {**good, "dropped": dropped[1:], "summary": "Revenue fell 6% because of Pune."}   # one missing, a digit
+    problems = plan_problems(StoryPlan(**bad), both)
+    assert any("missing" in p for p in problems) and any("typed number" in p for p in problems)
+    plan, problems = propose_story(both, FakeLLM([bad, good]), state.logger)   # one retry fixes it
+    assert plan is not None and problems == []
+    html, pptx = build_story(state, both, plan)
+    text = html.read_text(encoding="utf-8")
+    assert "Pune drove the decline" in text and "To see why, the follow-up looked at partners." in text
+    assert "Also checked:" in text and "Follow-up" in text
+    assert propose_story(both, FakeLLM([bad, bad]))[0] is None   # still wrong: caller uses the manual order
+    # Separate topics: an Overview tab plus one tab per topic, and a divider slide per topic in the deck.
+    split = {**good, "relationship": "separate_topics", "groups": [
+        {"topic": "Revenue decline", "question": "Why did revenue fall?", "items": items[:1]},
+        {"topic": "Delivery partners", "question": "Why did DP03 slow down?", "items": [{**items[1], "link": ""}]}]}
+    html, pptx = build_story(state, both, StoryPlan(**split))
+    text = html.read_text(encoding="utf-8")
+    assert "Overview" in text and "Delivery partners" in text and "srcdoc" in text
+    from pptx import Presentation
+    slides = [" ".join(sh.text_frame.text for sh in sl.shapes if sh.has_text_frame) for sl in Presentation(str(pptx)).slides]
+    assert sum("TOPIC" in t for t in slides) == 2
+
 
 def test_signs_and_shares_read_like_a_person_wrote_them():
     # No double negatives after "cutting ... by" or "fallen only"; shares in whole %; zero has no sign.

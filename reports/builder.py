@@ -57,6 +57,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
     failed = {(i.finding, str(i.value)) for i in run.provenance if i.severity == "error"}
 
     findings, first_chart = [], True
+    story = getattr(run, "story", None) or {}   # combined story mode: {finding: (role label, link sentence)}
     for n in keep:
         f = run.result.findings[n - 1]
         spec = charts.get(n)
@@ -65,7 +66,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
             first_chart = False
         findings.append({
             "headline": f.headline, "detail": f.detail, "confidence": CONFIDENCE[f.confidence],
-            "next_check": f.next_check,
+            "next_check": f.next_check, "role": story.get(n, ("", ""))[0], "link": story.get(n, ("", ""))[1],
             "tables": [tables_html(finding_tables(f, results, state.context))],
             "confidence_key": f.confidence, "chart": html, "chart_source": spec.source if spec else "",
             "numbers": [{"display": format_value(r.value, unit_from_label(r.label)), "label": r.label,
