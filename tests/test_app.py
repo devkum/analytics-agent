@@ -86,7 +86,7 @@ def test_click_through_every_stage(app):
     assert all(t.value for t in switches())
     switches()[3].set_value(False)   # leave the fourth off (= rejected)
     at.run()
-    assert any("Steps s4 will be skipped" in i.value for i in at.info)
+    assert any("Step 4 will be skipped" in i.value for i in at.info)
 
     click(at, "Apply the approved steps")
     assert at.title[0].value == "5. Clean data ready"

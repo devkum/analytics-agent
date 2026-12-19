@@ -40,6 +40,7 @@ from core.export_clean import clean_data_zip
 from core import cleaning
 from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, unit_from_label
+from core.naming import label
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import analyst_items, estimate_continue_cost
 from agents.helper_agent import ask_about_page
@@ -78,6 +79,8 @@ section[data-testid='stSidebar'] button[kind='tertiary'] {justify-content: flex-
 .step {padding: 0.3rem 0.5rem; margin: 0.1rem 0; border-radius: 8px; font-size: 0.95rem;}
 .step.now {background: rgba(31,58,95,0.12); font-weight: 600;}
 .step.locked {opacity: 0.45;}
+/* Step headers inside cards: no link icon on hover. */
+h5 [data-testid="stHeaderActionElements"] { display: none; }
 </style>""", unsafe_allow_html=True)
 ss = st.session_state
 ss.setdefault("stage", "load")
@@ -595,10 +598,10 @@ def stage_cleaning() -> None:
     for step in claude_steps():
         with st.container(border=True):
             head, switch = st.columns([4, 1])
-            head.markdown(f"**{step.step_id}. {step.title}**  ·  table `{step.table}`  ·  fixes issues "
-                          f"{', '.join(map(str, step.fixes_issues)) or '-'}")
+            head.markdown(f"##### {step_label(step)}: {step.title}")
+            head.caption(step_details(step))
             switch.toggle("Approve this step", key=ok_key(step), disabled=bool(step.error))
-            st.caption(step.why)
+            st.caption(f"Why: {step.why}")
             sql = st.text_area("SQL", step.sql, key=f"sql_{step.step_id}_{v}", height=80)
             if sql.strip() != step.sql:
                 cleaning.edit_step(step, sql, ss.state.db_path)  # re-checked on every edit
@@ -615,17 +618,17 @@ def stage_cleaning() -> None:
             st.write(f"Issue {n.issue_number}: {n.reason}")
 
     approved = {s.step_id for s in usable if ss.get(ok_key(s))}
-    skipped = [s.step_id for s in claude_steps() if s.step_id not in approved]
+    skipped = [s for s in claude_steps() if s.step_id not in approved]
     st.write(f"**{len(approved)} of {len(claude_steps())} of Claude's steps approved"
              + (f", plus {len(user_steps)} action(s) of your own.**" if user_steps else ".**"))
     if skipped:
-        st.info(f"Steps {', '.join(skipped)} will be skipped. You can still apply them on the next screen, "
+        st.info(f"{join_labels(skipped)} will be skipped. You can still apply them on the next screen, "
                 "or come back here.")
     ask_claude_box("Checkpoint 2: the cleaning", cleaning_page_text())
 
-    broken = [u.step_id for u in user_steps if u.error]
+    broken = [u for u in user_steps if u.error]
     if broken:
-        st.warning(f"Your action(s) {', '.join(broken)} have an error and will be skipped until you fix them.")
+        st.warning(f"{join_labels(broken)} {'has' if len(broken) == 1 else 'have'} an error and will be skipped until you fix them.")
     signature = (sorted(approved), [(c.step_id, c.sql) for c in claude_steps()],
                  [(u.step_id, u.sql) for u in user_steps if not u.error])
     clicked = st.button("Apply the approved steps", type="primary")
@@ -654,6 +657,26 @@ def stage_cleaning() -> None:
         st.rerun()
 
 
+def step_label(step) -> str:
+    """How a step is named on screen: s1 -> "Step 1", u2 -> "Your action 2". The ids stay s1/u2 in logs."""
+    number = step.step_id.lstrip("su")
+    return f"Your action {number}" if step.step_id.startswith("u") else f"Step {number}"
+
+
+def join_labels(steps: list) -> str:
+    """["Step 1", "Step 3"] -> "Step 1 and Step 3"."""
+    names = [step_label(s) for s in steps]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def step_details(step) -> str:
+    """The line under a step's header: which table it changes and which issues it fixes."""
+    issues = step.fixes_issues
+    fixes = (f"Fixes issue {issues[0]}" if len(issues) == 1 else
+             f"Fixes issues {', '.join(map(str, issues[:-1]))} and {issues[-1]}" if issues else "Fixes no listed issue")
+    return f"Table: {label(step.table)}  ·  {fixes}"
+
+
 def claude_steps() -> list:
     """Claude's proposed steps (s1, s2, ...), without your own actions (u1, u2, ...)."""
     return [s for s in ss.state.steps if not s.step_id.startswith("u")]
@@ -667,7 +690,7 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
     st.subheader("Your action for each issue")
     st.caption("Pick what happens to the rows each issue found. Code writes the SQL from the check that counted "
                "them, so the action hits exactly those rows. Your actions run after Claude's steps below.")
-    covered = {n: s.step_id for s in claude_steps() for n in s.fixes_issues}
+    covered = {n: step_label(s) for s in claude_steps() for n in s.fixes_issues}
     steps, chosen = [], {}
     for n, issue in enumerate(report.issues, start=1):
         options = actions_for(issue)
@@ -675,10 +698,10 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
         with st.container(border=True):
             left, right = st.columns([3, 2])
             where = f"{issue.table}.{issue.column}" if issue.column else issue.table
-            left.markdown(f"**{n}. {issue.check.replace('_', ' ')}** in `{where}`: {issue.rows_affected:,} rows "
+            left.markdown(f"**Issue {n}: {issue.check.replace('_', ' ').capitalize()}** in `{where}`: {issue.rows_affected:,} rows "
                           f"({issue.pct_affected}%)  \n{issue.description}")
             if n in covered:
-                left.caption(f"Claude's step {covered[n]} below already proposes a fix. Leave this as is unless "
+                left.caption(f"Claude's {covered[n]} below already proposes a fix. Leave this as is unless "
                              "you want something different.")
             # Day 6: Claude's recommendation is pre-selected (unless its own cleaning step already covers
             # the issue, or you chose something earlier). You decide.
@@ -767,14 +790,15 @@ def stage_done() -> None:
     for step in state.steps:
         cols = st.columns([5, 1])
         if step.output_table:
-            cols[0].markdown(f"**{step.step_id}. {step.title}** ({step.status}): {step.rows_before:,} → "
-                             f"{step.rows_after:,} rows, {step.rows_changed:,} changed  \n`{step.sql}`")
+            cols[0].markdown(f"**{step_label(step)}: {step.title}** ({step.status})  \n"
+                             f"{step_details(step)}  ·  {step.rows_before:,} → {step.rows_after:,} rows, "
+                             f"{step.rows_changed:,} changed  \n`{step.sql}`")
             if cols[1].button("Revert", key=f"revert_{step.step_id}"):
                 with st.spinner("Rebuilding without this step..."):
                     orchestrator.revert_step(state, step.step_id)
                 st.rerun()
         else:
-            cols[0].markdown(f"~~{step.step_id}. {step.title}~~ ({step.status})"
+            cols[0].markdown(f"~~{step_label(step)}: {step.title}~~ ({step.status})"
                              + (f" · error: {step.error}" if step.error and step.accepted else ""))
             if not step.error and cols[1].button("Apply", key=f"reapply_{step.step_id}"):
                 with st.spinner("Rebuilding with this step..."):
