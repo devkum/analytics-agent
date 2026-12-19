@@ -72,7 +72,7 @@ def test_figures_draw_the_real_numbers(tiny_db, tiny_context):
 
     bridge_fig = build_figure(default_spec(1, "t2", results["t2"]), results["t2"], "currency")
     assert list(bridge_fig.data[0].x) == ["Oct 2026", "Delhi", "Pune", "Nov 2026"]   # old total -> movers -> new total
-    assert bridge_fig.data[0].marker.color[1] == "#C8502D"             # the biggest mover gets the highlight
+    assert bridge_fig.data[0].marker.color[1] == "#F08A24"             # the biggest mover gets the highlight
 
     line = build_figure(default_spec(1, "t4", results["t4"]), results["t4"])
     assert list(line.data[0].y) == [1000, 1500]
@@ -115,7 +115,7 @@ def test_hover_shows_formatted_numbers_in_dark_text(tiny_db, tiny_context):
     """Day 5: the hover box had white text on white in dark mode, and raw numbers like 8686220.6."""
     results = results_for(tiny_db, tiny_context)
     bars = build_figure(default_spec(1, "t2", results["t2"]), results["t2"], "currency")
-    assert bars.layout.hoverlabel.font.color == "#191919"              # text colour set, never inherited
+    assert bars.layout.hoverlabel.font.color == "#3A4558"              # text colour set, never inherited
     assert "%{customdata}" in bars.data[0].hovertemplate                # hover shows the formatted value
     waterfall = build_figure(default_spec(1, "t3", results["t3"]), results["t3"], "currency")
     assert list(waterfall.data[0].customdata)[0] == "1,000"

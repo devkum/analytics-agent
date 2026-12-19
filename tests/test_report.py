@@ -136,7 +136,7 @@ def test_report_html_holds_what_was_approved(state):
     assert "Pune drove November&#39;s revenue drop" in html          # the title (HTML-escaped)
     assert state.report_numbers[0].display in html                 # a placeholder filled with its number
     assert "Pune lost the most revenue." in html                   # the kept finding
-    assert "Revenue fell by" not in html.split("Findings")[1].split("Recommendations")[0]  # finding 1 was dropped
+    assert "Revenue fell by" not in html.split('<section class="finding">', 1)[1].split("Recommendations")[0]  # finding 1 was dropped
     assert "1 finding(s) were left out" in html
     assert "plotly" in html.lower()                                 # the chart, with its library inside
     assert "SELECT" in html and "Appendix" in html                  # the SQL behind every result

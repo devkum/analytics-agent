@@ -5,55 +5,59 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-  :root { --text: #191919; --muted: #5F6B7A; --line: #E5E8EC; --bg: #ffffff; --panel: #F4F6F8;
-          --navy: #1F3A5F; --accent: #C8502D; --slate: #8C9BAB; --light: #C5CED8; }
+  {{ fonts | safe }}
+  {{ base_css | safe }}
+  :root { --text: #3A4558; --line: #E2E0D8; --bg: #F6F5F0; --panel: #FFFFFF;
+          --accent: #F08A24; --slate: #9AA1AC; --light: #C9CDD3; }
   * { box-sizing: border-box; }
-  body { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg);
-         margin: 0 auto; padding: 22px 30px 48px; max-width: 1320px; }
-  h1 { font-size: 24px; margin: 0 0 4px; color: var(--navy); }
-  h2 { font-size: 17px; margin: 26px 0 6px; color: var(--navy); }
-  h3 { font-size: 14px; margin: 0 0 2px; }
-  .muted { color: var(--muted); font-size: 13px; }
-  .tabs { display: flex; gap: 4px; margin: 18px 0 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  .tab { font: inherit; font-size: 14px; padding: 9px 16px; border: 1px solid transparent; border-bottom: none;
-         background: none; color: var(--muted); cursor: pointer; border-radius: 8px 8px 0 0; }
-  .tab.on { color: var(--navy); font-weight: 650; border-color: var(--line); background: white; margin-bottom: -1px; }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding: 12px 14px; margin: 14px 0 6px;
-         background: var(--panel); border-radius: 10px; position: sticky; top: 0; z-index: 5; }
+  body { margin: 0 auto; padding: 28px 36px 56px; max-width: 1320px; }
+  h1 { font-size: 30px; margin: 4px 0 6px; letter-spacing: -.01em; }
+  h2 { font-size: 19px; margin: 30px 0 8px; }
+  h3 { font-size: 15px; margin: 0 0 2px; }
+  .muted { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 900px; }
+  .tabs { display: flex; gap: 22px; margin: 22px 0 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tab { font: inherit; font-size: 14px; padding: 10px 2px; border: none; border-bottom: 3px solid transparent;
+         background: none; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+  .tab:hover { color: var(--navy); }
+  .tab.on { color: var(--navy); font-weight: 700; border-bottom-color: var(--orange); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding: 12px 16px; margin: 16px 0 6px;
+         background: #fff; border: 1px solid var(--line); border-radius: 10px; position: sticky; top: 0; z-index: 5; }
   .bar label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 4px; }
-  .bar select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #cfd5dc; border-radius: 6px;
-                background: white; color: var(--text); min-width: 120px; }
-  .bar button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cfd5dc; border-radius: 6px;
-                background: white; cursor: pointer; }
-  .sep { width: 1px; align-self: stretch; background: #d8dde3; }
-  .lead { font-size: 15px; margin: 10px 0 4px; line-height: 1.45; }
-  .takeaway { font-size: 13px; color: var(--text); margin: 2px 0 6px; line-height: 1.4; }
+  .bar select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+                background: var(--bg); color: var(--navy); min-width: 120px; }
+  .bar button { font: inherit; font-size: 13px; padding: 6px 14px; border: 1px solid #E0802A; border-radius: 6px;
+                background: transparent; color: #C96F1C; font-weight: 600; cursor: pointer; }
+  .sep { width: 1px; align-self: stretch; background: var(--line); }
+  .lead { font-size: 15px; margin: 10px 0 4px; line-height: 1.5; color: var(--body); }
+  .takeaway { font-size: 13px; color: var(--body); margin: 2px 0 8px; line-height: 1.45; }
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 6px; background: white; }
+  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 8px; background: #fff; }
   .kpi .name { font-size: 13px; color: var(--muted); }
-  .kpi .value { font-size: 26px; font-weight: 650; margin: 2px 0 0; font-variant-numeric: tabular-nums; color: var(--navy); }
+  .kpi .value { font-family: "Space Grotesk", Inter, sans-serif; font-size: 28px; font-weight: 700; margin: 4px 0 0;
+                font-variant-numeric: tabular-nums; color: var(--navy); }
   .kpi .small { font-size: 12px; color: var(--muted); }
-  .bad { color: var(--accent); font-weight: 600; }
+  .bad { color: var(--orange-text); font-weight: 600; }
   .good { color: var(--navy); font-weight: 600; }
   .spark { height: 46px; margin-top: 4px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 12px; }
-  .panel { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; overflow: hidden; background: white; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 14px; }
+  .panel { border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; background: #fff; }
   .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
   table { border-collapse: collapse; font-size: 13px; width: 100%; }
-  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
   th:first-child, td:first-child { text-align: left; }
-  th { color: var(--muted); font-weight: 600; }
-  tr.total td { font-weight: 650; }
-  td.neg { color: var(--accent); }
+  th { color: var(--navy); font-weight: 700; border-bottom: 1.5px solid var(--navy); }
+  tr.total td { font-weight: 700; color: var(--navy); background: var(--band); }
+  td.neg { color: var(--orange-text); }
   .note { font-size: 12px; color: var(--muted); margin-top: 6px; }
-  .score { font-size: 30px; font-weight: 650; color: var(--navy); }
-  .chip { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--light); color: var(--muted); }
-  footer { margin-top: 36px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+  .score { font-family: "Space Grotesk", Inter, sans-serif; font-size: 34px; font-weight: 700; color: var(--navy); }
+  .chip { display: inline-block; font-size: 11px; padding: 1px 9px; border-radius: 10px; background: var(--band); color: var(--navy); font-weight: 600; }
+  footer { margin-top: 40px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; line-height: 1.5; }
 </style>
 <script>{{ plotly_js | safe }}</script>
 </head>
 <body>
-<h1>{{ title }}</h1>
+<div class="eyebrow">{{ title }} · {{ generated }}</div>
+<h1>{{ headline }}</h1>
 <div class="muted">{{ summary }}</div>
 <div class="tabs" id="tabs"></div>
 <div class="bar" id="bar">
@@ -77,7 +81,7 @@
 
 <script>
 const DATA = {{ data_json | safe }};
-const NAVY = "#1F3A5F", ACCENT = "#C8502D", SLATE = "#8C9BAB", LIGHT = "#C5CED8", TEXT = "#191919", MUTED = "#5F6B7A", GRID = "#E5E8EC";
+const NAVY = "#14213D", ACCENT = "#F08A24", ACCENT_TEXT = "#A8500A", SLATE = "#9AA1AC", LIGHT = "#C9CDD3", TEXT = "#3A4558", MUTED = "#6A7179", GRID = "#E2E0D8";
 const MONTHS = [...new Set(DATA.pages.flatMap(p => p.months))].sort();
 const TABS = (DATA.pages.length > 1 ? [{ id: "overview", title: "Overview" }] : [])
   .concat(DATA.pages.map((p, i) => ({ id: "p" + i, title: p.title, page: p })))
@@ -200,7 +204,9 @@ function kpiCard(parent, p, m, area) {
     ${m.kind === "fixed" && filtered(p) ? " · whole data" : ""}</div>`;
   const months = trendMonths(), y = months.map(mo => PARTIAL.has(mo) ? null : monthValue(p, m, mo));
   const sp = el("div", "spark"); card.appendChild(sp);
-  Plotly.newPlot(sp, [{ x: months.map(monthName), y, type: "scatter", mode: "lines", line: { color: NAVY, width: 1.5 },
+  const last = y.map((v, i) => v === null ? -1 : i).filter(i => i >= 0).pop();
+  Plotly.newPlot(sp, [{ x: months.map(monthName), y, type: "scatter", mode: "lines+markers", line: { color: NAVY, width: 1.5 },
+    marker: { size: y.map((v, i) => i === last ? 6 : 0), color: ACCENT },
     hovertemplate: "%{x}: %{customdata}<extra></extra>", customdata: y.map(v => fmt(v, m.unit)), connectgaps: false }],
     { height: 46, margin: { l: 0, r: 0, t: 4, b: 4 }, xaxis: { visible: false, type: "category" }, yaxis: { visible: false },
       paper_bgcolor: "white", plot_bgcolor: "white", showlegend: false }, { displayModeBar: false, responsive: true });

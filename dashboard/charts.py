@@ -57,8 +57,9 @@ def plotly_config(title: str = "chart", responsive: bool = True) -> dict:
             "toImageButtonOptions": {"format": "png", "filename": name, "scale": 2}}
 
 # The Day 6 palette (also used by reports/slides.py). One highlight colour only.
-NAVY, SLATE, LIGHT, ACCENT = "#1F3A5F", "#8C9BAB", "#C5CED8", "#C8502D"
-TEXT, MUTED, GRID = "#191919", "#5F6B7A", "#E5E8EC"
+NAVY, SLATE, LIGHT, ACCENT = "#14213D", "#9AA1AC", "#C9CDD3", "#F08A24"
+ACCENT_TEXT = "#A8500A"   # orange dark enough to read as small text
+TEXT, MUTED, GRID = "#3A4558", "#6A7179", "#E2E0D8"
 FONT = "Inter, Segoe UI, Helvetica, Arial, sans-serif"
 BRIDGE_DRIVERS = 5   # a bridge shows the 5 biggest movers and folds the rest into "Other"
 
@@ -308,7 +309,7 @@ def build_figure(spec: ChartSpec, result: ToolResult, unit: str = "") -> go.Figu
                                          hoverinfo="skip", showlegend=False))
                 fig.add_annotation(x=x[i], y=y[i], text=f"Biggest move: {change_label(result.summary.get('biggest_move'))}",
                                    showarrow=True, arrowhead=0, arrowcolor=ACCENT, ay=-36, ax=-30,
-                                   font={"color": ACCENT, "size": 12})
+                                   font={"color": ACCENT_TEXT, "size": 12})
         fig = style(fig, spec, unit, legend=False, n=len(rows))
         if dates:
             fig.update_xaxes(type="date", tickformat="%d %b %Y" if grain == "day" else "%d %b", nticks=10)

@@ -367,3 +367,10 @@ and why. These double as interview answers.
   navy and one orange, small orange labels over titles, white and dark cards. Text heights
   are estimated so blocks never overlap; positions are whole EMUs.
 - **Why:** the first deck had overlaps, a table off the margin and inconsistent sizes.
+
+## D45. One look for the deck, the HTML report and the dashboard (Day 6)
+The HTML report, the combined report and the dashboard now use the deck's design: paper background,
+navy, one orange highlight, Space Grotesk headings and Inter text. The fonts are embedded in each file
+(about 115 KB, SIL Open Font License) so pages look the same offline or printed. Charts in the app,
+report and dashboard share one palette (dashboard/charts.py). Bar charts keep their bar-count width
+as a maximum, so they shrink to fit a narrower card instead of spilling out of it.
