@@ -236,7 +236,8 @@ def propose_charts(state: RunState, llm) -> None:
     run = state.analysis
     state.charts = {}
     if run is not None and run.result is not None:
-        state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger)
+        state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger,
+                                                question_type=run.plan.question_type)
 
 
 def draft_report(state: RunState, llm, keep: list[int] | None = None, feedback: str = "") -> None:

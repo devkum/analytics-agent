@@ -6,7 +6,7 @@
 <title>{{ title }}</title>
 <style>
   :root { --text: #191919; --muted: #666666; --line: #e6e6e6; --bg: #ffffff; --panel: #f7f7f7;
-          --blue: #257de0; --red: #ec4647; }
+          --blue: #1F3A5F; --red: #C8502D; }
   * { box-sizing: border-box; }
   body { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg);
          margin: 0; padding: 24px 32px 48px; max-width: 1280px; margin: 0 auto; }
@@ -73,7 +73,7 @@
 
 <script>
 const CUBE = {{ cube_json | safe }};
-const BLUE = "#257de0", TEXT = "#191919", MUTED = "#666666", GRID = "#e6e6e6";
+const BLUE = "#1F3A5F", TEXT = "#191919", MUTED = "#5F6B7A", GRID = "#E5E8EC";  // Day 6: the same navy as the report and deck
 const ND = CUBE.dimensions.length;
 const state = { from: 0, to: CUBE.months.length - 1, filters: CUBE.dimensions.map(() => -1),
                 metric: (CUBE.metrics.find(m => m.kind !== "fixed") || {}).name };
@@ -193,7 +193,7 @@ function drawBreakdowns() {
                           .filter(p => p[1] !== null).sort((a, b) => b[1] - a[1]);
     const div = chartBox(box);
     Plotly.newPlot(div, [{ x: pairs.map(p => p[0]), y: pairs.map(p => p[1]), type: "bar",
-      marker: { color: pairs.map(p => state.filters[di] < 0 || d.values[state.filters[di]] === p[0] ? BLUE : "#a9cdf5") },
+      marker: { color: pairs.map(p => state.filters[di] < 0 || d.values[state.filters[di]] === p[0] ? BLUE : "#C5CED8") },
       customdata: pairs.map(p => fmt(p[1], m.unit)), hovertemplate: "%{x}<br>%{customdata}<extra></extra>",
       text: pairs.map(p => fmt(p[1], m.unit)), textposition: "outside", cliponaxis: false }],
       layout(m.label + " by " + d.label.toLowerCase(), { barcornerradius: 4, bargap: 0.3 }), config);

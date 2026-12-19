@@ -31,19 +31,22 @@ def cited_ids(result: AnalysisResult, finding: int) -> list[str]:
     return ids
 
 
-def fallback_spec(result: AnalysisResult, finding: int, results: dict[str, ToolResult]) -> ChartSpec | None:
+def fallback_spec(result: AnalysisResult, finding: int, results: dict[str, ToolResult],
+                  question_type: str = "driver") -> ChartSpec | None:
     """The chart code picks: the default chart of the first cited result that has rows."""
     for cid in cited_ids(result, finding):
         if cid in results:
-            spec = default_spec(finding, cid, results[cid])
+            spec = default_spec(finding, cid, results[cid], question_type)
             if spec is not None:
                 return spec
     return None
 
 
-def candidate_specs(result: AnalysisResult, finding: int, results: dict[str, ToolResult]) -> list[ChartSpec]:
+def candidate_specs(result: AnalysisResult, finding: int, results: dict[str, ToolResult],
+                    question_type: str = "driver") -> list[ChartSpec]:
     """Every default chart for a finding, one per cited result: the choices offered at checkpoint 4."""
-    specs = [default_spec(finding, cid, results[cid]) for cid in cited_ids(result, finding) if cid in results]
+    specs = [default_spec(finding, cid, results[cid], question_type)
+             for cid in cited_ids(result, finding) if cid in results]
     return [s for s in specs if s is not None]
 
 
@@ -61,15 +64,16 @@ def findings_as_text(result: AnalysisResult, results: dict[str, ToolResult]) -> 
     return "\n\n".join(blocks)
 
 
-def propose_charts(result: AnalysisResult, results: dict[str, ToolResult], llm, logger=None) -> dict[int, ChartSpec]:
+def propose_charts(result: AnalysisResult, results: dict[str, ToolResult], llm, logger=None,
+                   question_type: str = "driver") -> dict[int, ChartSpec]:
     """
     One checked chart per finding Claude chose to illustrate: {finding number: ChartSpec}.
     Claude's pick when it passes the checks, otherwise code's default.
     """
     if not result.findings:
         return {}
-    plan = llm.ask(stage="charts", system=load_prompt("viz"), prompt=findings_as_text(result, results),
-                   output_schema=ChartPlan)
+    prompt = f"Kind of question: {question_type}\n\n" + findings_as_text(result, results)
+    plan = llm.ask(stage="charts", system=load_prompt("viz"), prompt=prompt, output_schema=ChartPlan)
 
     charts: dict[int, ChartSpec] = {}
     decisions = []
@@ -78,7 +82,7 @@ def propose_charts(result: AnalysisResult, results: dict[str, ToolResult], llm, 
             continue
         problem = check_spec(spec, results, cited=set(cited_ids(result, spec.finding)))
         if problem:
-            fallback = fallback_spec(result, spec.finding, results)
+            fallback = fallback_spec(result, spec.finding, results, question_type)
             if fallback is not None:
                 charts[spec.finding] = fallback
             decisions.append({"finding": spec.finding, "used": "code default", "problem": problem})

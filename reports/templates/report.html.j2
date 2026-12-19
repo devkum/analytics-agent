@@ -8,7 +8,7 @@
   /* Light page, one accent colour. Print-friendly: Ctrl+P / Cmd+P saves it as a PDF. */
   :root {
     --text: #191919; --muted: #666666; --line: #e6e6e6; --panel: #f7f7f5;
-    --blue: #257de0; --red: #c93a3b; --green: #0a7d1f; --amber: #9a6700;
+    --blue: #1F3A5F; --red: #C8502D; --green: #0a7d1f; --amber: #9a6700;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: #fff; color: var(--text);
@@ -20,6 +20,9 @@
   .meta, .note, .small { color: var(--muted); font-size: 13px; }
   .question { background: var(--panel); border-left: 3px solid var(--blue); padding: 10px 14px; margin: 18px 0; }
   .summary { font-size: 16.5px; }
+  .takeaways { border-left: 3px solid var(--blue); padding: 4px 0 4px 16px; margin: 14px 0; }
+  .takeaways li { margin: 6px 0; font-weight: 600; }
+  .next-check { color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 8px 0; }
   .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   .kpi .name { color: var(--muted); font-size: 13px; }
@@ -55,6 +58,7 @@
   <div class="question"><strong>Question:</strong> {{ question }}</div>
 
   <h2 style="border-top:none;padding-top:0;margin-top:20px">Executive summary</h2>
+  {% if takeaways %}<ol class="takeaways">{% for t in takeaways %}<li>{{ t }}</li>{% endfor %}</ol>{% endif %}
   <p class="summary">{{ summary }}</p>
 
   {% if kpis %}
@@ -75,6 +79,7 @@
   <section class="finding">
     <h3>{{ loop.index }}. {{ f.headline }} <span class="badge {{ f.confidence_key }}">{{ f.confidence }}</span></h3>
     <p>{{ f.detail }}</p>
+    {% if f.next_check %}<p class="next-check"><strong>To settle it:</strong> {{ f.next_check }}</p>{% endif %}
     {% if f.chart %}{{ f.chart | safe }}<p class="note">Chart drawn by code from result {{ f.chart_source }}.</p>{% endif %}
     {% for t in f.tables %}{{ t | safe }}{% endfor %}
     {% if f.numbers %}
@@ -94,12 +99,12 @@
   {% if dropped %}<p class="note">{{ dropped }} finding(s) were left out by the reviewer.</p>{% endif %}
 
   {% if recommendations %}
-  <h2>Recommendations</h2>
+  <h2>Next steps</h2>
   <ul>{% for r in recommendations %}<li>{{ r }}</li>{% endfor %}</ul>
   {% endif %}
 
   {% if caveats or not_established %}
-  <h2>Caveats and what the data can't tell us</h2>
+  <h2>Data notes and what the data can't tell us</h2>
   <ul>
     {% for c in caveats %}<li>{{ c }}</li>{% endfor %}
     {% for c in not_established %}<li><strong>Not established:</strong> {{ c }}</li>{% endfor %}
