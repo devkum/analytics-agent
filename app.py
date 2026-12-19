@@ -73,14 +73,23 @@ h1 {font-size: 1.9rem !important; letter-spacing: -0.01em;}
         margin: -0.6rem 0 0.4rem;}
 .brand b {letter-spacing: 0.02em;}
 .progress-line {height: 3px; border-radius: 2px; background: rgba(128,128,128,0.18); margin-bottom: 1.2rem;}
-.progress-line > div {height: 3px; border-radius: 2px; background: #1F3A5F;}
+.progress-line > div {height: 3px; border-radius: 2px; background: #F08A24;}
 section[data-testid='stSidebar'] button[kind='tertiary'] {justify-content: flex-start; width: 100%; padding: 0.15rem 0.5rem;
         min-height: 0;}
 .step {padding: 0.3rem 0.5rem; margin: 0.1rem 0; border-radius: 8px; font-size: 0.95rem;}
-.step.now {background: rgba(31,58,95,0.12); font-weight: 600;}
+.step.now {background: rgba(240,138,36,0.16); font-weight: 600;}
 .step.locked {opacity: 0.45;}
 /* Step headers inside cards: no link icon on hover. */
 h5 [data-testid="stHeaderActionElements"] { display: none; }
+/* Buttons (Devansh's pick): the main action on a page is filled orange with dark text; every other
+   button has an orange outline and orange text, so all buttons share one colour. */
+[data-testid="stBaseButton-primary"] {background: #F08A24 !important; border-color: #F08A24 !important;
+        color: #14213D !important; font-weight: 600;}
+[data-testid="stBaseButton-primary"]:hover {filter: brightness(1.06);}
+[data-testid="stBaseButton-secondary"] {border-color: #E0802A !important; color: #C96F1C !important;
+        background: transparent !important;}
+[data-testid="stBaseButton-secondary"]:hover {background: rgba(240,138,36,0.10) !important;}
+[data-testid="stBaseButton-secondary"]:disabled, [data-testid="stBaseButton-primary"]:disabled {opacity: 0.45;}
 </style>""", unsafe_allow_html=True)
 ss = st.session_state
 ss.setdefault("stage", "load")
@@ -323,20 +332,20 @@ def stage_load() -> None:
         st.write("Two fake businesses, June to November 2026, to show the tool works for any industry.")
         st.caption("**Online shop:** orders, customers, products and deliveries. Try: *Why did revenue fall in "
                    "November compared with October?*")
-        if st.button("Use the demo e-commerce data"):
+        if st.button("Use the demo e-commerce data", type="primary"):
             if not list(config.RAW_DATA_DIR.glob("*.csv")):
                 generate(config.RAW_DATA_DIR)
             start(config.RAW_DATA_DIR)
         st.caption("**Software company (SaaS):** accounts, monthly subscription invoices (MRR), weekly product "
                    "usage and support tickets. Try: *Why did MRR fall in November?*")
-        if st.button("Use the demo SaaS data"):
+        if st.button("Use the demo SaaS data", type="primary"):
             if not list(config.SAAS_DATA_DIR.glob("*.csv")):
                 generate_saas(config.SAAS_DATA_DIR)
             start(config.SAAS_DATA_DIR)
     with right:
         st.subheader("Your own CSVs")
         files = st.file_uploader("Upload one or more CSV files", type="csv", accept_multiple_files=True)
-        if files and st.button("Load these files"):
+        if files and st.button("Load these files", type="primary"):
             start(orchestrator.save_uploads([(f.name, f.getvalue()) for f in files]))
 
 
@@ -1280,7 +1289,7 @@ def analyses_panel() -> None:
             options = {f"Analysis {a.number}, finding {n}: {f.headline}": (a.number, n)
                        for a in analyses for n, f in enumerate(a.analysis.result.findings, start=1)}
             picked = st.multiselect("Findings, in the order they should appear", list(options), key="combined_picks")
-            if st.button("Build the combined report", disabled=not picked):
+            if st.button("Build the combined report", type="primary", disabled=not picked):
                 from reports.combined import build_combined
                 state.combined_paths = build_combined(state, analyses, [options[p] for p in picked])
         if state.combined_paths and all(p.exists() for p in state.combined_paths):
@@ -1369,7 +1378,7 @@ def story_builder(analyses: list) -> None:
     problems = plan_problems(edited, analyses, check_digits=False)
     if problems:
         st.error(" ".join(problems))
-    if st.button("Approve the storyline and build", disabled=bool(problems)):
+    if st.button("Approve the storyline and build", type="primary", disabled=bool(problems)):
         from reports.combined import build_story
         with st.spinner("Building the combined report and deck..."):
             state.combined_paths = build_story(state, analyses, edited)

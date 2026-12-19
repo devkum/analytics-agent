@@ -19,7 +19,7 @@ showSidebarBorder = true
 metricValueFontWeight = 650
 
 [theme.light]
-primaryColor = "#1F3A5F"
+primaryColor = "#F08A24"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F4F6F8"
 textColor = "#191919"
@@ -35,7 +35,7 @@ backgroundColor = "#F4F6F8"
 secondaryBackgroundColor = "#FFFFFF"
 
 [theme.dark]
-primaryColor = "#7FA6D6"
+primaryColor = "#F08A24"
 backgroundColor = "#0F1720"
 secondaryBackgroundColor = "#1A2430"
 textColor = "#E8ECF0"
