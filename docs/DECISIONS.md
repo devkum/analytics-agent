@@ -374,3 +374,15 @@ navy, one orange highlight, Space Grotesk headings and Inter text. The fonts are
 (about 115 KB, SIL Open Font License) so pages look the same offline or printed. Charts in the app,
 report and dashboard share one palette (dashboard/charts.py). Bar charts keep their bar-count width
 as a maximum, so they shrink to fit a narrower card instead of spilling out of it.
+
+## D46. The statistical lens: checks that change confidence, not extra angles (Day 7)
+Statistics answer "can we trust this?", so they are chosen at the plan step by question type (at most 3,
+editable at checkpoint 3) and run on the main change and the main driver only, which avoids fishing for
+chance "significant" results. A check changes a finding's confidence and wording; it becomes a finding of
+its own only when it changes the answer (calendar or mix explains the change, the result disappears
+without extreme values, a cohort retains far worse). 'Established' needs check_change to say the change is
+beyond normal variation wherever it can be tested. The maths lives in core/stats.py (no new libraries;
+the t distribution is written out and checked against Excel), SQL supplies only aggregates because the
+guard caps rows at 1,000. Monthly data with one date per period is not tested; expected_range compares it
+with earlier periods instead. Unusual values need two rules to agree (IQR 3x and robust z 3.5), with log
+fences for lopsided positive columns so big-but-normal orders are not flagged.
