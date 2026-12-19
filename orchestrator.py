@@ -28,7 +28,7 @@ Day 4 stages:
   8. draft_report       Claude writes the title, summary and recommendations with
                         {n1} placeholders; code fills and checks the numbers
      -- checkpoint 4: you drop findings, pick charts, edit the words, then
-        approve_report() builds the HTML report
+        approve_report() builds the HTML report and (Day 5) a PowerPoint deck
 """
 
 import shutil
@@ -49,6 +49,8 @@ from schemas.analysis import AnalysisPlan
 from schemas.context import ContextCheck, DatasetContext, TableProfile
 from schemas.quality import CleaningStep, DQReport, SkippedIssue
 from reports.builder import build_report
+from reports.slides import build_slides
+from dashboard.export import build_dashboard
 from schemas.report import ChartSpec, ReportDraft
 
 
@@ -65,6 +67,7 @@ class RunState:
     dq_report: DQReport | None = None
     steps: list[CleaningStep] = field(default_factory=list)
     not_fixed: list[SkippedIssue] = field(default_factory=list)
+    issue_actions: dict[int, dict] = field(default_factory=dict)  # Day 5: your action per issue number
     clean_summary: dict = field(default_factory=dict)
     after_report: DQReport | None = None
     question: str = ""
@@ -78,6 +81,8 @@ class RunState:
     report_draft: ReportDraft | None = None
     report_problems: list[str] = field(default_factory=list)
     report_path: Path | None = None
+    dashboard_path: Path | None = None                            # Day 5: the interactive dashboard file
+    slides_path: Path | None = None                               # Day 5: the PowerPoint version
 
     @property
     def run_id(self) -> str:
@@ -142,10 +147,19 @@ def propose_quality(state: RunState, llm) -> None:
     state.not_fixed = proposal.not_fixed
 
 
-def apply_cleaning(state: RunState, auto: bool = False) -> None:
-    """Checkpoint 2 decided: build clean tables from the accepted steps and re-score quality."""
+def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[CleaningStep] | None = None,
+                   issue_actions: dict[int, dict] | None = None) -> None:
+    """
+    Checkpoint 2 decided: build clean tables from the accepted steps and re-score quality.
+    Day 5: user_steps are your own actions per issue (u1, u2, ...). They run after
+    Claude's steps, so a "keep and flag" column is always added last.
+    """
+    if user_steps is not None:
+        state.steps = [s for s in state.steps if not s.step_id.startswith("u")] + user_steps
+    if issue_actions is not None:
+        state.issue_actions = issue_actions
     state.logger.log(
-        "checkpoint_approved", checkpoint="cleaning", auto_approved=auto,
+        "checkpoint_approved", checkpoint="cleaning", auto_approved=auto, issue_actions=state.issue_actions,
         decisions=[{"step": s.step_id, "status": s.status, "sql": s.sql, "original_sql": s.original_sql}
                    for s in state.steps],
     )
@@ -201,6 +215,17 @@ def run_analysis(state: RunState, llm, model: str, on_event=None) -> analytics_a
     return state.analysis
 
 
+def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=None) -> analytics_agent.AgentRun:
+    """Day 5: the reviewer clicked Continue. Same conversation, more tool calls; charts and report are redone."""
+    run = state.analysis
+    if run is None:
+        raise ValueError("There is no analysis to continue.")
+    analytics_agent.continue_analysis(run, extra or config.CONTINUE_TOOL_CALLS, state.context, llm, state.db_path,
+                                      state.logger, on_event)
+    state.charts, state.report_draft, state.report_path, state.slides_path = {}, None, None, None
+    return run
+
+
 # ---------------------------------------------------------------------------
 # Day 4: charts and the report
 # ---------------------------------------------------------------------------
@@ -249,5 +274,65 @@ def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft
     state.report_draft, state.report_problems = approved, problems
     state.report_path = build_report(state, approved, state.report_numbers, keep, chosen,
                                      approved_by="auto-approval" if auto else "the reviewer", cost_usd=cost_usd)
-    state.logger.log("report_built", path=str(state.report_path), findings=len(keep))
+    state.slides_path = build_slides(state, approved, state.report_numbers, keep, chosen,
+                                     approved_by="auto-approval" if auto else "the reviewer")
+    state.logger.log("report_built", path=str(state.report_path), slides=str(state.slides_path), findings=len(keep))
     return state.report_path
+
+
+# ---------------------------------------------------------------------------
+# Day 5: the dashboard export (code only, no AI)
+# ---------------------------------------------------------------------------
+
+def export_dashboard(state: RunState) -> Path:
+    """Build runs/<run_id>/dashboard.html from the clean tables and the approved semantic layer."""
+    if not state.context_approved:
+        raise ValueError("Approve the semantic layer first: the dashboard is built from its metrics.")
+    state.dashboard_path = build_dashboard(state)
+    return state.dashboard_path
+
+
+# ---------------------------------------------------------------------------
+# Day 5: going back to an earlier step
+#
+# The same rule as a data pipeline: a change upstream makes everything
+# downstream stale. So when you change a step that later steps were built on,
+# those later steps are cleared (after the app has warned you and you said yes),
+# and the app never shows findings built on definitions that no longer exist.
+#
+#   semantic layer -> everything after it
+#   cleaning       -> findings and report (the plan is kept: it is about the question, not the rows)
+#   plan           -> findings and report
+#   findings       -> report
+# ---------------------------------------------------------------------------
+
+def later_steps(state: RunState, stage: str) -> list[str]:
+    """The later steps that already exist and that a change at `stage` would make stale."""
+    built = {"cleaning": state.dq_report is not None, "the plan": state.plan is not None,
+             "the findings": state.analysis is not None, "the report": state.report_draft is not None}
+    affects = {"profile": ["the semantic layer", "cleaning", "the plan", "the findings", "the report"],
+               "semantic": ["cleaning", "the plan", "the findings", "the report"],
+               "cleaning": ["the findings", "the report"],
+               "plan": ["the findings", "the report"],
+               "findings": ["the report"]}[stage]
+    built["the semantic layer"] = state.context is not None
+    return [name for name in affects if built.get(name)]
+
+
+def invalidate(state: RunState, stage: str) -> list[str]:
+    """Clear what a confirmed change at `stage` makes stale, log it, and return what was cleared."""
+    cleared = later_steps(state, stage)
+    if stage == "profile":
+        state.context, state.context_check, state.context_approved = None, None, False
+    if stage in ("profile", "semantic"):
+        state.dq_report, state.steps, state.not_fixed, state.issue_actions = None, [], [], {}
+        state.clean_summary, state.after_report, state.dashboard_path = {}, None, None
+        state.plan, state.plan_approved = None, False
+    if stage == "cleaning":
+        state.plan_approved = False        # the plan itself is kept and pre-filled; you run it again
+    if stage in ("profile", "semantic", "cleaning", "plan"):
+        state.analysis, state.charts, state.kpis = None, {}, []
+    state.report_draft, state.report_path, state.slides_path = None, None, None
+    state.report_numbers, state.report_problems, state.report_keep = [], [], state.report_keep
+    state.logger.log("step_reopened", stage=stage, cleared=cleared)
+    return cleared

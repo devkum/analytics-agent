@@ -25,7 +25,9 @@ Two parts:
                   run next; they can't type numbers in themselves.
 
 Limits that keep it safe and cheap (all in config.py):
-  MAX_TOOL_CALLS     step cap: at most 10 tool calls per question
+  step cap           (Day 5) about 2 tool calls per plan step and per analyst
+                     instruction, plus 3 spare, never more than MAX_TOOL_CALLS (30).
+                     When it is hit, Continue adds more calls to the same conversation.
   RUN_BUDGET_USD     budget cap: Claude is told to wrap up at 80%, stopped at 100%
   prompt caching     the repeated start of the conversation is billed at a fraction
   result_for_ai()    each tool result is trimmed before Claude reads it
@@ -173,10 +175,47 @@ class AgentRun:
     message: str = ""     # a plain-English note on how it ended
     turns: int = 0
     cost_usd: float = 0.0
+    cap: int = 0          # Day 5: this run's step cap (scales with the plan; Continue raises it)
+    messages: list = field(default_factory=list)   # the whole conversation, kept so Continue can resume it
+    system: str = ""
 
     @property
     def results_by_id(self) -> dict[str, ToolResult]:
         return {c.call_id: c.result for c in self.tool_calls}
+
+    @property
+    def unanswered(self) -> list[str]:
+        """What the agent said it didn't get to (empty when it covered everything)."""
+        return list(self.result.unanswered) if self.result is not None else []
+
+    @property
+    def can_continue(self) -> bool:
+        """True if more tool calls could help: something is unanswered, or the run stopped at a limit."""
+        return bool(self.unanswered) or self.stopped in ("step_cap", "turn_limit", "no_submit", "budget")
+
+
+def analyst_items(plan: AnalysisPlan) -> list[str]:
+    """The analyst's own instructions, one per line ('- ' bullets from the app)."""
+    lines = [ln.strip().lstrip("-").strip() for ln in plan.analyst_notes.splitlines()]
+    return [ln for ln in lines if ln]
+
+
+def step_cap(plan: AnalysisPlan) -> int:
+    """
+    The step cap for this plan: about two tool calls per plan step and per analyst
+    instruction, plus a few spare, between MIN_TOOL_CALLS and the MAX_TOOL_CALLS ceiling.
+    Why scale it: a fixed cap of 10 gave a 3-step plan and a 9-item plan the same
+    allowance, so the analyst's own extra steps were the ones left unanswered.
+    """
+    items = len(plan.steps) + len(analyst_items(plan))
+    wanted = config.TOOL_CALLS_PER_ITEM * items + config.TOOL_CALLS_SPARE
+    return min(config.MAX_TOOL_CALLS, max(config.MIN_TOOL_CALLS, wanted))
+
+
+def estimate_continue_cost(run: AgentRun, extra: int) -> float:
+    """Rough cost of `extra` more tool calls: the average cost per call so far in this run, times extra (+1 to submit)."""
+    per_call = run.cost_usd / max(1, len(run.tool_calls))
+    return per_call * (extra + 1)
 
 
 def plan_as_text(plan: AnalysisPlan) -> str:
@@ -185,7 +224,7 @@ def plan_as_text(plan: AnalysisPlan) -> str:
     if plan.analyst_notes.strip():
         text += (
             "\n\nThe analyst added these instructions from their knowledge of the business. They take priority "
-            "over the steps above: follow them, and say in your findings what you found for each one "
+            "over the steps above: work through them FIRST, and say in your findings what you found for each one "
             "(or that the data can't show it):\n" + plan.analyst_notes.strip()
         )
     return text
@@ -195,9 +234,10 @@ def limit_notes(run: AgentRun, llm) -> list[str]:
     """Reminders added after tool results when the agent is close to a limit."""
     notes = []
     used = len(run.tool_calls)
-    left = config.MAX_TOOL_CALLS - used
+    left = run.cap - used
     if left <= 0:
-        notes.append(f"You have used all {config.MAX_TOOL_CALLS} tool calls. Call submit_findings now with what you have.")
+        notes.append(f"You have used all {run.cap} tool calls. Call submit_findings now with what you have, "
+                     "and list anything you did not get to in unanswered.")
     elif left <= 2:
         notes.append(f"{left} tool call(s) left. Plan to call submit_findings soon.")
     if llm.budget_share_used >= config.BUDGET_WARN_SHARE:
@@ -222,35 +262,80 @@ def run_analysis(
     on_event: optional function the app passes in to show progress live,
               called as on_event("tool", {...}) after each tool runs.
     """
-    run = AgentRun(question=question, plan=plan, model=model)
+    run = AgentRun(question=question, plan=plan, model=model, cap=step_cap(plan))
+    # The start of every request, identical on every turn so it can be cached:
+    # tools, then the system text (instructions + semantic layer).
+    run.system = (load_prompt("analytics_agent") + "\n\n## Business context\n"
+                  + context_as_text(context, data_coverage(context, db_path)))
+    run.messages = [{"role": "user", "content": (
+        f"Question: {question}\n\nApproved plan:\n{plan_as_text(plan)}\n\n"
+        f"You may make at most {run.cap} tool calls, then call submit_findings."
+    )}]
+    if logger:
+        logger.log("analysis_started", question=question, model=model, plan=plan.model_dump(),
+                   max_tool_calls=run.cap, budget_usd=llm.budget_usd)
+    return agent_loop(run, context, llm, db_path, logger, on_event)
+
+
+def owed_results(messages: list, note: str) -> list[dict]:
+    """
+    The API needs an answer to every tool request in Claude's last message before
+    the conversation can go on. When a run stopped (findings accepted, or a limit),
+    those answers were never sent; this writes them.
+    """
+    last = messages[-1] if messages else None
+    if not last or last["role"] != "assistant":
+        return []
+    blocks = [b for b in last["content"] if getattr(b, "type", None) == "tool_use"]
+    return [{"type": "tool_result", "tool_use_id": b.id,
+             "content": "Findings received." if b.name == SUBMIT else note} for b in blocks]
+
+
+def continue_analysis(run: AgentRun, extra: int, context: DatasetContext, llm, db_path: Path | None = None,
+                      logger=None, on_event: Callable[[str, dict], None] | None = None) -> AgentRun:
+    """
+    The reviewer clicked Continue: give the same conversation `extra` more tool calls.
+    Claude still has every earlier result (t1, t2, ...), so nothing is re-run, and the
+    new tool calls carry on numbering from there.
+    """
+    run.cap += extra
+    todo = run.unanswered
+    text = (f"The reviewer gave you {extra} more tool calls (up to {run.cap} in total). "
+            + ("Cover what is still unanswered:\n" + "\n".join(f"- {t}" for t in todo) + "\n" if todo else
+               "Finish the analysis. ")
+            + "Then call submit_findings again with the COMPLETE set of findings: keep the earlier ones that still "
+              "hold and add the new ones.")
+    owed = owed_results(run.messages, "Not run: the step cap was reached.")
+    if run.messages and run.messages[-1]["role"] == "user" and isinstance(run.messages[-1]["content"], list):
+        run.messages[-1]["content"].append({"type": "text", "text": text})   # never two user turns in a row
+    else:
+        run.messages.append({"role": "user", "content": owed + [{"type": "text", "text": text}]})
+    run.stopped, run.message = "", ""
+    if logger:
+        logger.log("analysis_continued", extra_tool_calls=extra, cap=run.cap, unanswered=todo)
+    return agent_loop(run, context, llm, db_path, logger, on_event)
+
+
+def agent_loop(run: AgentRun, context: DatasetContext, llm, db_path, logger, on_event) -> AgentRun:
+    """The loop itself, shared by a first run and by Continue."""
     cost_before = llm.total_cost_usd
     say = on_event or (lambda kind, info: None)
     log = logger.log if logger else (lambda *a, **k: None)
-
-    # The start of every request, identical on every turn so it can be cached:
-    # tools, then the system text (instructions + semantic layer).
     tools = tool_definitions()
-    system = (load_prompt("analytics_agent") + "\n\n## Business context\n"
-              + context_as_text(context, data_coverage(context, db_path)))
-    messages: list[dict] = [{"role": "user", "content": (
-        f"Question: {question}\n\nApproved plan:\n{plan_as_text(plan)}\n\n"
-        f"You may make at most {config.MAX_TOOL_CALLS} tool calls, then call submit_findings."
-    )}]
-    log("analysis_started", question=question, model=model, plan=plan.model_dump(),
-        max_tool_calls=config.MAX_TOOL_CALLS, budget_usd=llm.budget_usd)
+    messages = run.messages
 
     fix_rounds_left = 1      # one chance to fix findings that fail the checks
     nudges_left = 1          # one reminder if Claude stops without submitting
     refusal_turns_left = 1   # one turn of refused tool calls after the step cap, then we stop
-    max_turns = config.MAX_TOOL_CALLS + 5
+    max_turns = run.turns + (run.cap - len(run.tool_calls)) + 5
 
     while not run.stopped:
         if run.turns >= max_turns:
-            run.stopped, run.message = "turn_limit", f"Stopped after {max_turns} turns without findings."
+            run.stopped, run.message = "turn_limit", f"Stopped after {run.turns} turns without findings."
             break
         run.turns += 1
         try:
-            response = llm.chat(stage="agent", system=system, messages=messages, tools=tools, model=model)
+            response = llm.chat(stage="agent", system=run.system, messages=messages, tools=tools, model=run.model)
         except BudgetExceeded as e:
             run.stopped, run.message = "budget", str(e)
             break
@@ -280,7 +365,7 @@ def run_analysis(
                     break  # accepted (or given up on): the loop ends
                 fix_rounds_left -= 1
                 replies.append(reply)
-            elif len(run.tool_calls) >= config.MAX_TOOL_CALLS:
+            elif len(run.tool_calls) >= run.cap:
                 refused = True
                 replies.append({"type": "tool_result", "tool_use_id": req.id, "is_error": True,
                                 "content": "Step cap reached: no more tool calls. Call submit_findings now."})
@@ -290,7 +375,9 @@ def run_analysis(
         if refused and not run.stopped:
             if refusal_turns_left == 0:
                 run.stopped = "step_cap"
-                run.message = f"Stopped at the step cap ({config.MAX_TOOL_CALLS} tool calls) without findings."
+                run.message = f"Stopped at the step cap ({run.cap} tool calls) without findings."
+                messages.append({"role": "user", "content": replies})   # answered, so Continue can resume
+                break
             refusal_turns_left -= 1
 
         if not run.stopped:
@@ -298,10 +385,12 @@ def run_analysis(
             notes = [{"type": "text", "text": n} for n in limit_notes(run, llm)]
             messages.append({"role": "user", "content": replies + notes})
 
-    run.cost_usd = llm.total_cost_usd - cost_before
+    run.cost_usd += llm.total_cost_usd - cost_before
+    if run.stopped == "submitted" and run.unanswered:
+        run.message += f" {len(run.unanswered)} item(s) of the plan were not answered; you can continue the analysis."
     log("analysis_finished", stopped=run.stopped, message=run.message, turns=run.turns,
-        tool_calls=len(run.tool_calls), cost_usd=round(run.cost_usd, 5),
-        provenance_issues=[i.model_dump() for i in run.provenance])
+        tool_calls=len(run.tool_calls), cap=run.cap, cost_usd=round(run.cost_usd, 5),
+        unanswered=run.unanswered, provenance_issues=[i.model_dump() for i in run.provenance])
     return run
 
 

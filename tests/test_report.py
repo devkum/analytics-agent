@@ -11,6 +11,7 @@ import pytest
 import config
 import orchestrator
 from agents.report_agent import ReportNumber, check_draft, check_text, fill, number_catalogue
+from dashboard.charts import default_spec
 from data.generate_ecommerce import generate
 from schemas.analysis import AnalysisResult, ProvenanceIssue
 from schemas.report import ReportDraft
@@ -18,11 +19,11 @@ from tests.fakes import FakeLLM, text, tool
 from tests.test_pipeline import CLEANING, ECOMMERCE_CONTEXT
 
 NUMBERS = [ReportNumber("n1", 97412345.0, "revenue, 2026-10", "97.4M", "KPI card"),
-           ReportNumber("n2", -6.27, "revenue change %", "-6.27%", "finding 1, t1")]
+           ReportNumber("n2", -6.27, "revenue change %", "-6.3%", "finding 1, t1")]
 
 
 def test_fill_and_check():
-    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell -6.27% from 97.4M."
+    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell -6.3% from 97.4M."
     assert check_text("Revenue fell {n2} in November 2026.", NUMBERS) == []  # years are not measurements
     assert check_text("Partner DP03 slowed down.", NUMBERS) == []             # ids with digits are fine
     problems = check_text("Revenue fell 6.3% and {n7} orders.", NUMBERS)
@@ -149,3 +150,27 @@ def test_report_html_holds_what_was_approved(state):
 def test_report_needs_a_finding(state):
     with pytest.raises(ValueError):
         orchestrator.approve_report(state, state.report_draft, state.report_draft, keep=[], charts={})
+
+
+def test_powerpoint_export(state):
+    """Day 5: the same approved report as a .pptx: title, summary, a slide per kept finding, caveats."""
+    from pptx import Presentation
+
+    keep = [1, 2]
+    charts = {**state.charts, 1: default_spec(1, "t1", state.analysis.results_by_id["t1"])}
+    orchestrator.approve_report(state, state.report_draft, state.report_draft, keep=keep, charts=charts)
+    deck = Presentation(str(state.slides_path))
+    assert state.slides_path.name == "report.pptx"
+    assert len(deck.slides) == 2 + len(keep) + 1                     # title, summary, findings, caveats
+    texts = lambda slide: " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
+    assert "Pune drove November" in texts(deck.slides[0])
+    assert "Summary" in texts(deck.slides[1]) and state.kpis[0].metric in texts(deck.slides[1]).lower()
+    finding = deck.slides[3]
+    assert "Pune lost the most revenue." in texts(finding)
+    charts_on = [sh for sh in finding.shapes if sh.has_chart]
+    tables_on = [sh for sh in finding.shapes if sh.has_table]
+    assert charts_on and tables_on                                    # a real chart and a real table
+    assert tables_on[0].table.cell(0, 0).text == "City"               # the readable breakdown table
+    # the chart holds the tool result's own numbers (Edit Data in PowerPoint shows them)
+    worst = min(state.analysis.results_by_id["t2"].rows, key=lambda r: r["change"])
+    assert worst["change"] in list(charts_on[0].chart.plots[0].series[0].values)

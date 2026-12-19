@@ -100,9 +100,21 @@ def test_click_through_every_stage(app):
     assert "Checkpoint 2" in at.title[0].value
     assert all(t.value for t in switches())
     switches()[3].set_value(False)
+    # Day 5: an action of your own for an issue: keep the rows and flag them
+    actions = [b for b in at.selectbox if b.label == "Action"]
+    assert len(actions) == len(at.session_state["state"].dq_report.issues)
+    actions[0].set_value("flag")
     at.run()
+    assert any("Impact preview: flags" in c.value for c in at.caption)
     click(at, "Apply the approved steps")
-    assert at.session_state["state"].steps[3].status == "rejected"
+    state = at.session_state["state"]
+    assert state.steps[3].status == "rejected"
+    assert state.steps[-1].step_id == "u1" and state.steps[-1].output_table   # your action ran, last
+    assert state.issue_actions[1]["action"] == "flag"
+
+    click(at, "Build the dashboard")  # Day 5: code-only export, no Claude call
+    assert at.session_state["state"].dashboard_path.exists()
+    assert any(b.label == "Download the dashboard (HTML)" for b in at.get("download_button"))
 
     click(at, "Run tool")  # breakdown_by with example arguments
     assert not at.error
@@ -150,6 +162,9 @@ def test_question_plan_and_findings(app):
     assert [m.label for m in at.metric][3:6] == ["revenue", "order_count", "avg_order_value"]
     assert at.session_state["state"].charts[1].title == "Revenue fell in November"
     assert any("Drawn by code from tool call t1" in c.value for c in at.caption)
+    # Day 5: a readable table per finding, with the audit trail folded away under "Show sources"
+    assert any("<table" in m.value and "Revenue" in m.value for m in at.markdown)
+    assert any(e.label == "Show sources" for e in at.expander)
     timeline = next(d for d in at.dataframe if "event" in d.value.columns).value
     assert {"tool_call", "checkpoint_approved", "charts_chosen"} <= set(timeline["event"])
 
@@ -177,3 +192,72 @@ def test_report_checkpoint(app):
     assert state.report_path is not None and state.report_path.exists()
     assert "about 5 million" in state.report_path.read_text(encoding="utf-8")
     assert any(b.label == "Download the report (HTML)" for b in at.get("download_button"))
+
+
+def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
+    """Day 5: describe a metric, Claude defines it, code checks it, you add it to the metrics table."""
+    raw = tmp_path / "raw"
+    generate(raw)
+    monkeypatch.setattr(config, "RAW_DATA_DIR", raw)
+    monkeypatch.setattr(config, "RUNS_DIR", tmp_path / "runs")
+    at = AppTest.from_file("../app.py", default_timeout=120)
+    metric = {"name": "cancelled_orders", "description": "Orders that were cancelled", "table": "orders",
+              "expression": "COUNT(*)", "filter": "status = 'cancelled'", "unit": "count", "additive": True}
+    at.session_state["test_llm"] = FakeLLM(answers=[
+        ECOMMERCE_CONTEXT, {"verdict": "feasible", "explanation": "Uses the status column.", "metric": metric},
+        {"answer": "Yes: revenue for each city adds up to the total."}])
+    at.run()
+    click(at, "Use the demo e-commerce data")
+    click(at, "Ask Claude to propose the semantic layer")
+    next(t for t in at.text_area if t.label == "Describe it").input("number of cancelled orders")
+    click(at, "Ask Claude to define it")
+    assert any("Feasible." in s.value for s in at.success)
+    assert any("Sample value, computed by code" in c.value for c in at.caption)
+    click(at, "Add to metrics")
+    names = [m.name for m in at.session_state["state"].context.metrics]
+    assert names[-1] == "cancelled_orders"
+    assert at.session_state["state"].context_check.ok                 # the semantic checks ran again
+
+    # The read-only Ask Claude box: the answer appears, and nothing in the semantic layer changed.
+    before = at.session_state["state"].context.model_dump()
+    next(t for t in at.text_input if t.label == "Your question").input("Is revenue additive?")
+    click(at, "Ask")
+    assert any("adds up to the total" in m.value for m in at.markdown)
+    assert at.session_state["state"].context.model_dump() == before
+    assert at.session_state["test_llm"].stages[-1] == "ask_claude"
+
+
+def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
+    """Day 5: view any finished step for free; a real change upstream warns, then redoes what depends on it."""
+    at = app
+    for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
+                  "Approve all steps", "Apply the approved steps", "Continue: ask a question",
+                  "Propose an analysis plan"]:
+        click(at, label)
+    next(t for t in at.text_area if t.label == "Add your own instruction").input("Compare delivery partners.")
+    click(at, "Add to plan")
+    click(at, "Approve plan and run the analysis")
+    assert at.title[0].value == "8. Findings"
+    calls = at.session_state["test_llm"].calls
+
+    # Viewing checkpoint 1 and approving it unchanged costs nothing and clears nothing.
+    click(at, "3. Semantic layer (checkpoint 1)")
+    assert "Checkpoint 1" in at.title[0].value
+    click(at, "Approve and continue")
+    assert "Checkpoint 2" in at.title[0].value and not at.warning
+    assert at.session_state["test_llm"].calls == calls                   # no Claude call
+    assert at.session_state["state"].analysis is not None                 # findings still there
+    assert all(t.value for t in at.toggle if t.label == "Approve this step")   # your switches, pre-filled
+
+    # A real change to the cleaning warns, names what it clears, and only then redoes it.
+    next(t for t in at.toggle if t.label == "Approve this step").set_value(False)
+    at.run()
+    click(at, "Apply the approved steps")
+    assert any("clears the findings" in w.value for w in at.warning)
+    assert at.session_state["state"].analysis is not None                 # nothing cleared before you say yes
+    click(at, "Yes, redo the later steps")
+    state = at.session_state["state"]
+    assert state.analysis is None and state.steps[0].status == "rejected"
+    assert "Checkpoint 3" in at.title[0].value                            # the plan is kept, ready to run again
+    assert any("Compare delivery partners." in m.value for m in at.markdown)   # your instruction, pre-filled
+    assert '"step_reopened"' in state.logger.path.read_text()

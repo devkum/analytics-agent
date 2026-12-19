@@ -30,6 +30,7 @@ from core.ingestion import profile_table
 from schemas.quality import CleaningProposal, CleaningStep, DateOrderRule, DQReport
 
 INPUT = "{input}"
+FLAG_PREFIX = "dq_flag_"   # Day 5: the only kind of column a cleaning step may add
 
 
 def steps_from_proposal(proposal: CleaningProposal) -> list[CleaningStep]:
@@ -81,6 +82,16 @@ def check_step(step: CleaningStep, con: duckdb.DuckDBPyConnection, input_table: 
     try:
         before_cols = _columns_of(con, source)
         after_cols = _columns_of(con, guard.sql)
+        # Day 5: one checked exception to "same columns": a "keep and flag" step may add ONE
+        # true/false column at the end, named dq_flag_..., marking the rows it found.
+        flag = (len(after_cols) == len(before_cols) + 1 and after_cols[-1].lower().startswith(FLAG_PREFIX)
+                and [c.lower() for c in before_cols] == [c.lower() for c in after_cols[:-1]])
+        if flag:
+            step.rows_before = con.execute(f"SELECT COUNT(*) FROM {source}").fetchone()[0]
+            step.rows_after = con.execute(f"SELECT COUNT(*) FROM ({guard.sql})").fetchone()[0]
+            step.rows_changed = con.execute(
+                f'SELECT COUNT(*) FROM ({guard.sql}) WHERE "{after_cols[-1]}"').fetchone()[0]   # rows flagged
+            return step
         if [c.lower() for c in before_cols] != [c.lower() for c in after_cols]:
             step.error = (
                 f"A cleaning step must keep the same columns in the same order. "
