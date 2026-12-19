@@ -10,6 +10,9 @@ has to fix the raw CSV files and upload them again:
   flag      Keep and flag them    keep every row, add a true/false column dq_flag_...
                                   marking the affected ones, so you can filter later
   fill      Fill with a default   for empty cells only: put a value you type in them
+  cap       Cap at 1st/99th pct   Day 7, for unusual numbers: values below the 1st percentile become the
+                                  1st percentile, above the 99th become the 99th ("winsorizing"). Every row
+                                  stays; extreme values just stop dragging averages and totals around.
   sql       Write my own SQL      start from the "exclude" SQL and edit it
 
 Code writes the SQL from the issue's row_condition (written by the check that
@@ -34,6 +37,7 @@ ACTIONS = {
     "exclude": "Exclude these rows",
     "flag": "Keep and flag them",
     "fill": "Fill with a default",
+    "cap": "Cap at the 1st and 99th percentile",
     "sql": "Write my own SQL",
 }
 
@@ -45,6 +49,8 @@ def actions_for(issue: DQIssue) -> list[str]:
     options = ["leave", "exclude", "flag"]
     if issue.check == "nulls":
         options.append("fill")
+    if issue.check in ("outliers", "unusual_values") and issue.column:
+        options.append("cap")
     return options + ["sql"]
 
 
@@ -87,7 +93,22 @@ def action_sql(issue: DQIssue, action: str, profile: TableProfile, value: str = 
         dtype = next(c.data_type for c in profile.columns if c.name == issue.column)
         c = q(issue.column)
         return f"SELECT * REPLACE (COALESCE({c}, CAST({sql_literal(value)} AS {dtype})) AS {c}) FROM {{input}}"
+    if action == "cap":
+        low, high = (float(x) for x in value.split(","))
+        c = q(issue.column)
+        dtype = next(col.data_type for col in profile.columns if col.name == issue.column)
+        return (f"SELECT * REPLACE (CAST(LEAST(GREATEST({c}, {low!r}), {high!r}) AS {dtype}) AS {c}) "
+                f"FROM {{input}}")
     raise ValueError(f"No SQL for action '{action}'.")
+
+
+def cap_limits(issue: DQIssue, db_path: Path | None = None) -> str:
+    """The 1st and 99th percentile of the issue's column in the raw table, as 'low,high' for action 'cap'."""
+    c = q(issue.column)
+    with database.get_reader(db_path) as con:
+        low, high = con.execute(f"SELECT QUANTILE_CONT({c}, 0.01), QUANTILE_CONT({c}, 0.99) FROM "
+                                f"{q(issue.table)}").fetchone()
+    return f"{float(low)},{float(high)}"
 
 
 def build_step(number: int, issue: DQIssue, action: str, profiles: list[TableProfile], value: str = "",
@@ -97,6 +118,8 @@ def build_step(number: int, issue: DQIssue, action: str, profiles: list[TablePro
     on the raw table). sql overrides the code-written SQL ("Write my own SQL").
     """
     profile = next(p for p in profiles if p.table_name == issue.table)
+    if action == "cap" and not re.fullmatch(r"\s*-?[\d.eE+-]+\s*,\s*-?[\d.eE+-]+\s*", value or ""):
+        value = cap_limits(issue, db_path)
     written = action_sql(issue, "exclude" if action == "sql" else action, profile, value)
     final = (sql or written).strip()
     where = f"{issue.table}.{issue.column}" if issue.column else issue.table
