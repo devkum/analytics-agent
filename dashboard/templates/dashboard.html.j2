@@ -5,34 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-  :root { --text: #191919; --muted: #666666; --line: #e6e6e6; --bg: #ffffff; --panel: #f7f7f7;
-          --blue: #1F3A5F; --red: #C8502D; }
+  :root { --text: #191919; --muted: #5F6B7A; --line: #E5E8EC; --bg: #ffffff; --panel: #F4F6F8;
+          --navy: #1F3A5F; --accent: #C8502D; --slate: #8C9BAB; --light: #C5CED8; }
   * { box-sizing: border-box; }
   body { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg);
-         margin: 0; padding: 24px 32px 48px; max-width: 1280px; margin: 0 auto; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  h2 { font-size: 17px; margin: 28px 0 8px; }
+         margin: 0 auto; padding: 22px 30px 48px; max-width: 1320px; }
+  h1 { font-size: 24px; margin: 0 0 4px; color: var(--navy); }
+  h2 { font-size: 17px; margin: 26px 0 6px; color: var(--navy); }
+  h3 { font-size: 14px; margin: 0 0 2px; }
   .muted { color: var(--muted); font-size: 13px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; padding: 14px 16px; margin: 18px 0 8px;
-             background: var(--panel); border: 1px solid var(--line); border-radius: 10px; position: sticky; top: 0; z-index: 5; }
-  .filters label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 4px; }
-  .filters select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #cfcfcf; border-radius: 6px;
-                    background: white; color: var(--text); min-width: 120px; }
-  .filters button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cfcfcf; border-radius: 6px;
-                    background: white; cursor: pointer; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .tabs { display: flex; gap: 4px; margin: 18px 0 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tab { font: inherit; font-size: 14px; padding: 9px 16px; border: 1px solid transparent; border-bottom: none;
+         background: none; color: var(--muted); cursor: pointer; border-radius: 8px 8px 0 0; }
+  .tab.on { color: var(--navy); font-weight: 650; border-color: var(--line); background: white; margin-bottom: -1px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding: 12px 14px; margin: 14px 0 6px;
+         background: var(--panel); border-radius: 10px; position: sticky; top: 0; z-index: 5; }
+  .bar label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 4px; }
+  .bar select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #cfd5dc; border-radius: 6px;
+                background: white; color: var(--text); min-width: 120px; }
+  .bar button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cfd5dc; border-radius: 6px;
+                background: white; cursor: pointer; }
+  .sep { width: 1px; align-self: stretch; background: #d8dde3; }
+  .lead { font-size: 15px; margin: 10px 0 4px; line-height: 1.45; }
+  .takeaway { font-size: 13px; color: var(--text); margin: 2px 0 6px; line-height: 1.4; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 6px; background: white; }
   .kpi .name { font-size: 13px; color: var(--muted); }
-  .kpi .value { font-size: 26px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .kpi .value { font-size: 26px; font-weight: 650; margin: 2px 0 0; font-variant-numeric: tabular-nums; color: var(--navy); }
   .kpi .small { font-size: 12px; color: var(--muted); }
-  .down { color: var(--red); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; }
-  .panel { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; overflow: hidden; }
+  .bad { color: var(--accent); font-weight: 600; }
+  .good { color: var(--navy); font-weight: 600; }
+  .spark { height: 46px; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 12px; }
+  .panel { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; overflow: hidden; background: white; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
   table { border-collapse: collapse; font-size: 13px; width: 100%; }
-  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 600; }
+  tr.total td { font-weight: 650; }
+  td.neg { color: var(--accent); }
   .note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .score { font-size: 30px; font-weight: 650; color: var(--navy); }
+  .chip { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--light); color: var(--muted); }
   footer { margin-top: 36px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
 </style>
 <script>{{ plotly_js | safe }}</script>
@@ -40,180 +55,346 @@
 <body>
 <h1>{{ title }}</h1>
 <div class="muted">{{ summary }}</div>
-
-<div class="filters" id="filters">
-  <label>From <select id="from"></select></label>
-  <label>To <select id="to"></select></label>
+<div class="tabs" id="tabs"></div>
+<div class="bar" id="bar">
+  <label>Compare <select id="monthB"></select></label>
+  <label>with <select id="monthA"></select></label>
+  <span class="sep"></span>
+  <label>Trend from <select id="from"></select></label>
+  <label>to <select id="to"></select></label>
   <span id="dimfilters" style="display:contents"></span>
-  <button id="reset" type="button">Reset filters</button>
+  <button id="reset" type="button">Reset</button>
 </div>
 <div class="note" id="filternote"></div>
-
-<h2 id="kpititle">Key metrics</h2>
-<div class="kpis" id="kpis"></div>
-
-<h2>Each metric over time</h2>
-<div class="grid" id="trends"></div>
-
-<h2>By dimension
-  <select id="metricpick" style="font: inherit; font-size: 14px; margin-left: 8px; padding: 3px 6px;"></select></h2>
-<div class="note">Totals over the selected months. Each chart ignores its own filter, so you can see every value; values
-  outside the top 8 are grouped as "Other".</div>
-<div class="grid" id="breakdowns"></div>
-
-<h2>Table view</h2>
-<div id="table"></div>
+<div id="content"></div>
 
 <footer>
   Built by code from the clean tables and the approved semantic layer of run {{ run_id }}, {{ generated }}. No AI was
-  used to make this file. The page adds up a pre-computed summary table; averages are rebuilt exactly from sums and
-  counts; metrics that can't be added up (such as distinct counts) are shown for the whole data only.
-  {% if skipped %}Not included (on another table): {{ skipped | join(", ") }}.{% endif %}
+  used to make this file, and every takeaway line is written by code from the numbers shown. The page adds up
+  pre-computed summary tables; averages are rebuilt exactly from sums and counts; metrics that can't be added up
+  (such as distinct counts) are shown for the whole data only. Values outside the top 8 of a dimension are grouped as "Other".
 </footer>
 
 <script>
-const CUBE = {{ cube_json | safe }};
-const BLUE = "#1F3A5F", TEXT = "#191919", MUTED = "#5F6B7A", GRID = "#E5E8EC";  // Day 6: the same navy as the report and deck
-const ND = CUBE.dimensions.length;
-const state = { from: 0, to: CUBE.months.length - 1, filters: CUBE.dimensions.map(() => -1),
-                metric: (CUBE.metrics.find(m => m.kind !== "fixed") || {}).name };
+const DATA = {{ data_json | safe }};
+const NAVY = "#1F3A5F", ACCENT = "#C8502D", SLATE = "#8C9BAB", LIGHT = "#C5CED8", TEXT = "#191919", MUTED = "#5F6B7A", GRID = "#E5E8EC";
+const MONTHS = [...new Set(DATA.pages.flatMap(p => p.months))].sort();
+const TABS = (DATA.pages.length > 1 ? [{ id: "overview", title: "Overview" }] : [])
+  .concat(DATA.pages.map((p, i) => ({ id: "p" + i, title: p.title, page: p })))
+  .concat(DATA.quality ? [{ id: "quality", title: "Data quality" }] : []);
+DATA.pages.forEach(p => { p.filters = p.dimensions.map(() => -1); p.metric = (p.metrics.find(m => m.kind !== "fixed") || {}).name; });
 
-// --- numbers, written the same way as the report (97.4M, 9,203, -6.3%) ---
+// ---------- numbers, written the same way as the report (97.4M, 9,203, -6.3%) ----------
 function compact(v) {
   if (v === null || v === undefined || isNaN(v)) return "n/a";
   const sign = v < 0 ? "-" : "", a = Math.abs(v);
   for (const [size, letter, div] of [[1e9, "B", 1e9], [1e6, "M", 1e6], [1e4, "K", 1e3]]) {
     if (a >= size) { const s = a / div; return sign + (s < 1000 ? +s.toPrecision(3) : Math.round(s).toLocaleString("en-US")) + letter; }
   }
-  return sign + (+a.toFixed(2)).toLocaleString("en-US");
+  return sign + (a >= 1000 ? Math.round(a) : +a.toFixed(2)).toLocaleString("en-US");
 }
-function fmt(v, unit) { return unit === "percent" ? (v === null ? "n/a" : v.toFixed(1) + "%") : compact(v); }
-function monthName(m) { const [y, mo] = m.split("-").map(Number);
-  return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][mo - 1] + " " + y; }
+const fmt = (v, unit) => unit === "percent" ? (v === null || v === undefined ? "n/a" : v.toFixed(1) + "%") : compact(v);
+const signed = (v, unit) => v === null || v === undefined ? "n/a" : (v > 0 ? "+" : "") + fmt(v, unit);
+const pct = (a, b) => (a === null || b === null || a === undefined || b === undefined || !a) ? null : 100 * (b - a) / Math.abs(a);
+const pctText = v => v === null ? "n/a" : (v > 0 ? "+" : "") + v.toFixed(1) + "%";
+const MN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const monthName = m => { const [y, mo] = m.split("-").map(Number); return MN[mo - 1] + " " + y; };
+const lowerWords = s => s.split(" ").map(w => w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase()).join(" ");
+const moved = v => v === null ? "changed" : Math.abs(v) < 0.05 ? "was flat" : (v < 0 ? "fell " : "grew ") + Math.abs(v).toFixed(1) + "%";
+const isBad = (m, change) => change !== null && change !== 0 && (m.lower ? change > 0 : change < 0);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-// --- adding up the cube ---
-const col = key => 1 + ND + CUBE.measures.indexOf(key);
-function rowsFor(monthFrom, monthTo, ignoreDim) {
-  return CUBE.rows.filter(r => r[0] >= monthFrom && r[0] <= monthTo &&
-    state.filters.every((f, d) => d === ignoreDim || f < 0 || r[1 + d] === f));
+// ---------- adding up one page's cube ----------
+const col = (p, key) => 1 + p.dimensions.length + p.measures.indexOf(key);
+function rowsFor(p, monthFrom, monthTo, ignoreDim) {
+  const a = p.months.indexOf(monthFrom), b = p.months.indexOf(monthTo);
+  if (a < 0 && b < 0) return [];
+  const lo = a < 0 ? 0 : a, hi = b < 0 ? p.months.length - 1 : b;
+  return p.rows.filter(r => r[0] >= lo && r[0] <= hi && p.filters.every((f, d) => d === ignoreDim || f < 0 || r[1 + d] === f));
 }
-function total(metric, rows) {
-  if (metric.kind === "sum") { const c = col(metric.name); return rows.reduce((s, r) => s + r[c], 0); }
-  const cs = col(metric.name + "__sum"), cn = col(metric.name + "__n");
+function total(p, m, rows) {
+  if (!rows.length) return null;
+  if (m.kind === "sum") { const c = col(p, m.name); return rows.reduce((s, r) => s + r[c], 0); }
+  const cs = col(p, m.name + "__sum"), cn = col(p, m.name + "__n");
   const n = rows.reduce((s, r) => s + r[cn], 0);
   return n ? rows.reduce((s, r) => s + r[cs], 0) / n : null;
 }
-function monthValue(metric, i) {
-  if (metric.kind === "fixed") { const v = CUBE.fixed[metric.name][CUBE.months[i]]; return v === undefined ? null : v; }
-  return total(metric, rowsFor(i, i, -1));
+function monthValue(p, m, month) {
+  if (!month || p.months.indexOf(month) < 0) return null;
+  if (m.kind === "fixed") { const v = p.fixed[m.name][month]; return v === undefined ? null : v; }
+  return total(p, m, rowsFor(p, month, month, -1));
 }
-const filtered = () => state.filters.some(f => f >= 0);
+function segValues(p, m, di, month) {   // value per value of dimension di, ignoring that dimension's own filter
+  const rows = rowsFor(p, month, month, di);
+  return p.dimensions[di].values.map((v, j) => total(p, m, rows.filter(r => r[1 + di] === j)));
+}
+const filtered = p => p.filters.some(f => f >= 0);
 
-// --- controls ---
-function option(value, text) { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; }
-function buildControls() {
-  for (const id of ["from", "to"]) {
-    const sel = document.getElementById(id);
-    CUBE.months.forEach((m, i) => sel.appendChild(option(i, monthName(m))));
-    sel.value = state[id];
-    sel.onchange = () => { state[id] = +sel.value; if (state.from > state.to) state[id === "from" ? "to" : "from"] = state[id]; draw(); };
-  }
-  const box = document.getElementById("dimfilters");
-  CUBE.dimensions.forEach((d, i) => {
-    const label = document.createElement("label"); label.textContent = d.label;
-    const sel = document.createElement("select"); sel.id = "dim" + i;
-    sel.appendChild(option(-1, "All"));
-    d.values.forEach((v, j) => sel.appendChild(option(j, v)));
-    sel.onchange = () => { state.filters[i] = +sel.value; draw(); };
-    label.appendChild(sel); box.appendChild(label);
+// A month with far fewer rows than usual at the end of the data is only partly covered (data ends mid-month).
+function partialMonths(p) {
+  const c = col(p, "__rows"), counts = p.months.map((_, i) => p.rows.filter(r => r[0] === i).reduce((s, r) => s + r[c], 0));
+  const sorted = [...counts].sort((a, b) => a - b), median = sorted[Math.floor(sorted.length / 2)];
+  const out = new Set();
+  if (counts.length >= 4) for (const i of [0, counts.length - 1]) if (counts[i] < 0.5 * median) out.add(p.months[i]);
+  return out;
+}
+const PARTIAL = new Set(DATA.pages.length ? [...partialMonths(DATA.pages[0])] : []);
+const complete = MONTHS.filter(m => !PARTIAL.has(m));
+const state = { tab: TABS[0].id, monthB: complete[complete.length - 1] || MONTHS[MONTHS.length - 1],
+                monthA: complete[complete.length - 2] || MONTHS[0], from: MONTHS[0], to: MONTHS[MONTHS.length - 1] };
+
+// ---------- takeaway lines, written by code from the numbers ----------
+function effects(p, m) {   // every (dimension, value, change, effect on total in %) for the two compared months
+  const tA = monthValue(p, m, state.monthA), out = [];
+  if (m.kind !== "sum" || !tA) return out;
+  p.dimensions.forEach((d, di) => {
+    const a = segValues(p, m, di, state.monthA), b = segValues(p, m, di, state.monthB);
+    d.values.forEach((v, j) => { if (a[j] !== null || b[j] !== null) {
+      const ch = (b[j] || 0) - (a[j] || 0); out.push({ dim: d.label, value: v, change: ch, effect: 100 * ch / tA }); } });
   });
-  const pick = document.getElementById("metricpick");
-  CUBE.metrics.filter(m => m.kind !== "fixed").forEach(m => pick.appendChild(option(m.name, m.label)));
-  pick.onchange = () => { state.metric = pick.value; draw(); };
-  document.getElementById("reset").onclick = () => {
-    state.from = 0; state.to = CUBE.months.length - 1; state.filters = state.filters.map(() => -1);
-    document.getElementById("from").value = state.from; document.getElementById("to").value = state.to;
-    CUBE.dimensions.forEach((d, i) => document.getElementById("dim" + i).value = -1); draw();
-  };
+  return out;
+}
+function headline(p, m) {
+  const a = monthValue(p, m, state.monthA), b = monthValue(p, m, state.monthB), c = pct(a, b);
+  let text = `${m.label} ${moved(c)} in ${monthName(state.monthB)} vs ${monthName(state.monthA)}`;
+  if (m.kind === "sum" && a !== null && b !== null) text += ` (${signed(b - a, m.unit)})`;
+  text += ".";
+  const e = effects(p, m).filter(x => x.value !== "Other" && Math.sign(x.effect) === Math.sign(c || 0) && Math.abs(x.effect) >= 0.05)
+                         .sort((x, y) => Math.abs(y.effect) - Math.abs(x.effect));
+  if (e.length) text += ` The biggest driver: ${e[0].value} (${lowerWords(e[0].dim)}), which ${e[0].effect < 0 ? "cut" : "added"} ${Math.abs(e[0].effect).toFixed(1)}%${e[0].effect < 0 ? "" : " to it"}.`;
+  return text;
+}
+function trendLine(p, m, months) {
+  const pts = months.map(mo => [mo, monthValue(p, m, mo)]).filter(x => x[1] !== null && !PARTIAL.has(x[0]));
+  if (pts.length < 2) return "";
+  const peak = pts.reduce((x, y) => y[1] > x[1] ? y : x), low = pts.reduce((x, y) => y[1] < x[1] ? y : x);
+  const first = pts[0], last = pts[pts.length - 1];
+  let text = `${moved(pct(first[1], last[1])).replace(/^./, c => c.toUpperCase())} from ${monthName(first[0])} to ${monthName(last[0])}.`;
+  if (peak[0] !== first[0] && peak[0] !== last[0]) text += ` Peaked at ${fmt(peak[1], m.unit)} in ${monthName(peak[0])}.`;
+  else if (low[0] !== first[0] && low[0] !== last[0]) text += ` Lowest at ${fmt(low[1], m.unit)} in ${monthName(low[0])}.`;
+  return text;
 }
 
-// --- drawing ---
-const layout = (title, extra) => Object.assign({
-  title: { text: title, font: { size: 14, color: TEXT }, x: 0, xanchor: "left" }, height: 300,
-  margin: { l: 50, r: 10, t: 40, b: 40 }, font: { family: "Inter, Segoe UI, Helvetica, Arial, sans-serif", size: 12, color: MUTED },
+// ---------- drawing helpers ----------
+const baseLayout = extra => Object.assign({
+  height: 280, margin: { l: 56, r: 14, t: 10, b: 40 }, font: { family: "Inter, Segoe UI, Helvetica, Arial, sans-serif", size: 12, color: MUTED },
   paper_bgcolor: "white", plot_bgcolor: "white", showlegend: false,
   hoverlabel: { bgcolor: "white", bordercolor: GRID, font: { color: TEXT } },
   xaxis: { showgrid: false, linecolor: GRID, type: "category" }, yaxis: { gridcolor: GRID, zerolinecolor: "#bdbdbd" },
 }, extra || {});
 const config = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["select2d", "lasso2d", "autoScale2d"],
                  toImageButtonOptions: { format: "png", scale: 2 } };
-
-function chartBox(parent) {
-  // A bordered panel with a fixed-height plot area inside, so resizing never clips the axis labels.
-  const panel = document.createElement("div"); panel.className = "panel"; parent.appendChild(panel);
-  const div = document.createElement("div"); div.className = "plot"; div.style.height = "300px"; panel.appendChild(div);
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
+function plot(parent, height, traces, layout) {
+  const div = el("div"); div.style.height = height + "px"; parent.appendChild(div);
+  Plotly.newPlot(div, traces, baseLayout(Object.assign({ height }, layout || {})), config);
   return div;
 }
+const trendMonths = () => MONTHS.filter(m => m >= state.from && m <= state.to);
 
-function drawKpis() {
-  const i = state.to, box = document.getElementById("kpis"); box.innerHTML = "";
-  document.getElementById("kpititle").textContent = "Key metrics, " + monthName(CUBE.months[i]) +
-    (i > 0 ? " vs " + monthName(CUBE.months[i - 1]) : "");
-  for (const m of CUBE.metrics) {
-    const now = monthValue(m, i), before = i > 0 ? monthValue(m, i - 1) : null;
-    const pct = before ? 100 * (now - before) / Math.abs(before) : null;
-    const div = document.createElement("div"); div.className = "kpi"; div.title = m.description;
-    div.innerHTML = `<div class="name">${m.label}</div><div class="value">${fmt(now, m.unit)}</div>
-      <div class="small">was ${fmt(before, m.unit)}${pct === null ? "" : ` · <span class="${pct < 0 ? "down" : ""}">${pct > 0 ? "+" : ""}${pct.toFixed(1)}%</span>`}
-      ${m.kind === "fixed" && filtered() ? "<br>whole data: can't be filtered" : ""}</div>`;
-    box.appendChild(div);
+function kpiCard(parent, p, m, area) {
+  const a = monthValue(p, m, state.monthA), b = monthValue(p, m, state.monthB), c = pct(a, b);
+  const card = el("div", "kpi"); card.title = m.description; parent.appendChild(card);
+  card.innerHTML = `<div class="name">${area ? esc(area) + " · " : ""}${esc(m.label)}</div><div class="value">${fmt(b, m.unit)}</div>
+    <div class="small">was ${fmt(a, m.unit)}${c === null ? "" : ` · <span class="${isBad(m, c) ? "bad" : "good"}">${pctText(c)}</span>`}
+    ${m.kind === "fixed" && filtered(p) ? " · whole data" : ""}</div>`;
+  const months = trendMonths(), y = months.map(mo => PARTIAL.has(mo) ? null : monthValue(p, m, mo));
+  const sp = el("div", "spark"); card.appendChild(sp);
+  Plotly.newPlot(sp, [{ x: months.map(monthName), y, type: "scatter", mode: "lines", line: { color: NAVY, width: 1.5 },
+    hovertemplate: "%{x}: %{customdata}<extra></extra>", customdata: y.map(v => fmt(v, m.unit)), connectgaps: false }],
+    { height: 46, margin: { l: 0, r: 0, t: 4, b: 4 }, xaxis: { visible: false, type: "category" }, yaxis: { visible: false },
+      paper_bgcolor: "white", plot_bgcolor: "white", showlegend: false }, { displayModeBar: false, responsive: true });
+}
+
+function trendPanel(parent, p, m) {
+  const panel = el("div", "panel"); parent.appendChild(panel);
+  const months = trendMonths(), y = months.map(mo => PARTIAL.has(mo) ? null : monthValue(p, m, mo));
+  panel.appendChild(el("h3", "", esc(m.label) + (m.kind === "fixed" && filtered(p) ? " <span class='chip'>whole data</span>" : "")));
+  panel.appendChild(el("div", "takeaway", esc(trendLine(p, m, months))));
+  plot(panel, 240, [{ x: months.map(monthName), y, type: "scatter", mode: "lines+markers", line: { color: NAVY, width: 2 },
+    marker: { size: 7, color: months.map(mo => mo === state.monthB || mo === state.monthA ? ACCENT : NAVY) },
+    customdata: y.map(v => fmt(v, m.unit)), hovertemplate: "%{x}<br>%{customdata}<extra></extra>" }]);
+  if (months.some(mo => PARTIAL.has(mo))) panel.appendChild(el("div", "note", "Part-covered months at the edge of the data are left out."));
+}
+
+function splitTable(rows, side, unit, dimLabel) {
+  const list = rows.filter(r => side === "losses" ? r.change < 0 : r.change > 0).sort((x, y) => Math.abs(y.change) - Math.abs(x.change));
+  const gross = list.reduce((s, r) => s + Math.abs(r.change), 0);
+  if (!list.length || !gross) return `<div class="note">No ${dimLabel.toLowerCase()} ${side === "losses" ? "fell" : "grew"}.</div>`;
+  const shown = list.slice(0, 5), rest = list.slice(5);
+  let html = `<table><tr><th>${esc(dimLabel)}</th><th>Change</th><th>Share of ${side}</th></tr>`;
+  const line = (name, ch) => `<tr><td>${esc(name)}</td><td class="${ch < 0 ? "neg" : ""}">${signed(ch, unit)}</td><td>${(100 * Math.abs(ch) / gross).toFixed(0)}%</td></tr>`;
+  shown.forEach(r => html += line(r.value, r.change));
+  if (rest.length) html += line(`Other (${rest.length})`, rest.reduce((s, r) => s + r.change, 0));
+  return html + `<tr class="total"><td>Total</td><td class="${side === "losses" ? "neg" : ""}">${signed(side === "losses" ? -gross : gross, unit)}</td><td>100%</td></tr></table>`;
+}
+
+function changePanel(parent, p, m, di) {
+  const d = p.dimensions[di], a = segValues(p, m, di, state.monthA), b = segValues(p, m, di, state.monthB);
+  const tA = monthValue(p, m, state.monthA);
+  const rows = d.values.map((v, j) => ({ value: v, a: a[j], b: b[j], change: (b[j] || 0) - (a[j] || 0),
+                                          pct: pct(a[j], b[j]) })).filter(r => r.a !== null || r.b !== null);
+  const panel = el("div", "panel"); parent.appendChild(panel);
+  panel.appendChild(el("h3", "", `${esc(m.label)} by ${esc(lowerWords(d.label))}: ${monthName(state.monthA)} to ${monthName(state.monthB)}`));
+  let line = "";
+  if (m.kind === "sum" && tA) {
+    const down = rows.filter(r => r.change < 0).sort((x, y) => x.change - y.change)[0];
+    const up = rows.filter(r => r.change > 0).sort((x, y) => y.change - x.change)[0];
+    const parts = [];
+    if (down) parts.push(`${down.value} cut ${lowerWords(m.label)} by ${(100 * -down.change / tA).toFixed(1)}%`);
+    if (up) parts.push(`${up.value} added ${(100 * up.change / tA).toFixed(1)}%`);
+    line = parts.join("; ") + (parts.length ? "." : "No change.");
+  } else {
+    const top = rows.filter(r => r.pct !== null).sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct))[0];
+    if (top) line = `${m.label} moved most in ${top.value} (${pctText(top.pct)}).`;
+  }
+  panel.appendChild(el("div", "takeaway", esc(line)));
+  const sorted = [...rows].sort((x, y) => (m.kind === "sum" ? x.change - y.change : (x.pct || 0) - (y.pct || 0)));
+  const yv = sorted.map(r => m.kind === "sum" ? r.change : r.pct);
+  // Room beyond the longest bar on each side, so its value label never runs into the names on the axis.
+  const lo = Math.min(0, ...yv.map(v => v || 0)), hi = Math.max(0, ...yv.map(v => v || 0)), span = (hi - lo) || 1;
+  const range = [lo < 0 ? lo - 0.22 * span : 0, hi > 0 ? hi + 0.22 * span : 0];
+  plot(panel, Math.max(150, 34 * sorted.length + 50), [{ y: sorted.map(r => r.value), x: yv, type: "bar", orientation: "h",
+    marker: { color: sorted.map((r, i) => isBad(m, yv[i]) ? ACCENT : SLATE) }, cliponaxis: false,
+    text: sorted.map((r, i) => m.kind === "sum" ? signed(r.change, m.unit) : pctText(r.pct)), textposition: "outside",
+    customdata: sorted.map(r => `${fmt(r.a, m.unit)} → ${fmt(r.b, m.unit)}`),
+    hovertemplate: "%{y}<br>%{customdata}<br>%{text}<extra></extra>" }],
+    { margin: { l: 110, r: 20, t: 6, b: 30 }, xaxis: { gridcolor: GRID, zerolinecolor: "#9aa5b1", type: "linear", range },
+      yaxis: { type: "category", automargin: true }, bargap: 0.35 });
+  if (m.kind === "sum") {
+    const split = el("div", "split"); panel.appendChild(split);
+    split.appendChild(el("div", "", `<div class="note"><b>Where the losses came from</b></div>${splitTable(rows, "losses", m.unit, d.label)}`));
+    split.appendChild(el("div", "", `<div class="note"><b>Where the gains came from</b></div>${splitTable(rows, "gains", m.unit, d.label)}`));
   }
 }
 
-function drawTrends() {
-  const box = document.getElementById("trends"); box.innerHTML = "";
-  const idx = []; for (let i = state.from; i <= state.to; i++) idx.push(i);
-  for (const m of CUBE.metrics) {
-    const div = chartBox(box);
-    const y = idx.map(i => monthValue(m, i));
-    Plotly.newPlot(div, [{ x: idx.map(i => monthName(CUBE.months[i])), y, type: "scatter", mode: "lines+markers",
-      line: { color: BLUE, width: 2 }, marker: { size: 8 }, customdata: y.map(v => fmt(v, m.unit)),
-      hovertemplate: "%{x}<br>%{customdata}<extra></extra>" }],
-      layout(m.label + (m.kind === "fixed" && filtered() ? " (whole data, not filtered)" : "")), config);
+function totalsPanel(parent, p, m, di) {
+  const d = p.dimensions[di], rows = rowsFor(p, state.from, state.to, di);
+  const pairs = d.values.map((v, j) => [v, total(p, m, rows.filter(r => r[1 + di] === j))]).filter(x => x[1] !== null)
+                        .sort((x, y) => y[1] - x[1]);
+  const panel = el("div", "panel"); parent.appendChild(panel);
+  panel.appendChild(el("h3", "", `${esc(m.label)} by ${esc(lowerWords(d.label))}, ${monthName(state.from)} to ${monthName(state.to)}`));
+  if (m.kind === "sum" && pairs.length) {
+    const sum = pairs.reduce((s, x) => s + x[1], 0);
+    panel.appendChild(el("div", "takeaway", esc(`${pairs[0][0]} is the largest at ${(100 * pairs[0][1] / sum).toFixed(0)}% of the total`
+      + (pairs.length > 2 ? `; the top three make up ${(100 * pairs.slice(0, 3).reduce((s, x) => s + x[1], 0) / sum).toFixed(0)}%.` : "."))));
   }
+  plot(panel, 260, [{ x: pairs.map(x => x[0]), y: pairs.map(x => x[1]), type: "bar",
+    marker: { color: pairs.map(x => p.filters[di] < 0 || d.values[p.filters[di]] === x[0] ? NAVY : LIGHT) },
+    customdata: pairs.map(x => fmt(x[1], m.unit)), hovertemplate: "%{x}<br>%{customdata}<extra></extra>",
+    text: pairs.map(x => fmt(x[1], m.unit)), textposition: "outside", cliponaxis: false }],
+    { barcornerradius: 4, bargap: pairs.length < 4 ? 0.55 : 0.3 });
 }
 
-function drawBreakdowns() {
-  const box = document.getElementById("breakdowns"); box.innerHTML = "";
-  const m = CUBE.metrics.find(x => x.name === state.metric);
-  if (!m) { box.innerHTML = "<p class='note'>No metric here can be broken down.</p>"; return; }
-  CUBE.dimensions.forEach((d, di) => {
-    const rows = rowsFor(state.from, state.to, di);
-    const pairs = d.values.map((v, j) => [v, total(m, rows.filter(r => r[1 + di] === j))])
-                          .filter(p => p[1] !== null).sort((a, b) => b[1] - a[1]);
-    const div = chartBox(box);
-    Plotly.newPlot(div, [{ x: pairs.map(p => p[0]), y: pairs.map(p => p[1]), type: "bar",
-      marker: { color: pairs.map(p => state.filters[di] < 0 || d.values[state.filters[di]] === p[0] ? BLUE : "#C5CED8") },
-      customdata: pairs.map(p => fmt(p[1], m.unit)), hovertemplate: "%{x}<br>%{customdata}<extra></extra>",
-      text: pairs.map(p => fmt(p[1], m.unit)), textposition: "outside", cliponaxis: false }],
-      layout(m.label + " by " + d.label.toLowerCase(), { barcornerradius: 4, bargap: 0.3 }), config);
+function tableView(parent, p) {
+  const months = trendMonths().slice().reverse();
+  let html = "<table><tr><th>Month</th>" + p.metrics.map(m => `<th>${esc(m.label)}</th>`).join("") + "</tr>";
+  for (const mo of months) html += `<tr><td>${monthName(mo)}${PARTIAL.has(mo) ? " <span class='chip'>part month</span>" : ""}</td>` +
+    p.metrics.map(m => `<td>${fmt(monthValue(p, m, mo), m.unit)}</td>`).join("") + "</tr>";
+  const panel = el("div", "panel", html + "</table>"); parent.appendChild(panel);
+}
+
+// ---------- the tabs ----------
+function drawPage(box, p) {
+  const main = p.metrics.find(m => m.kind === "sum") || p.metrics[0];
+  if (p.description && p.description.toLowerCase() !== p.title.toLowerCase()) box.appendChild(el("div", "muted", esc(p.description)));
+  if (main) box.appendChild(el("div", "lead", esc(headline(p, main))));
+  box.appendChild(el("h2", "", `Key metrics, ${monthName(state.monthB)} vs ${monthName(state.monthA)}`));
+  const kpis = el("div", "kpis"); box.appendChild(kpis); p.metrics.forEach(m => kpiCard(kpis, p, m));
+  box.appendChild(el("h2", "", "Over time"));
+  const trends = el("div", "grid"); box.appendChild(trends); p.metrics.forEach(m => trendPanel(trends, p, m));
+  const breakable = p.metrics.filter(m => m.kind !== "fixed");
+  if (breakable.length && p.dimensions.length) {
+    const h = el("h2", "", "What changed "); box.appendChild(h);
+    const pick = document.createElement("select"); pick.style.cssText = "font: inherit; font-size: 14px; margin-left: 6px; padding: 3px 6px;";
+    breakable.forEach(m => { const o = el("option", "", esc(m.label)); o.value = m.name; pick.appendChild(o); });
+    pick.value = p.metric; pick.onchange = () => { p.metric = pick.value; draw(); }; h.appendChild(pick);
+    const m = breakable.find(x => x.name === p.metric) || breakable[0];
+    box.appendChild(el("div", "note", "Each chart ignores its own filter, so every value shows. The bars are the change between the two compared months."));
+    const changes = el("div", "grid"); box.appendChild(changes); p.dimensions.forEach((d, di) => changePanel(changes, p, m, di));
+    box.appendChild(el("h2", "", "Totals by dimension"));
+    const totals = el("div", "grid"); box.appendChild(totals); p.dimensions.forEach((d, di) => totalsPanel(totals, p, m, di));
+  }
+  box.appendChild(el("h2", "", "Table view"));
+  tableView(box, p);
+}
+
+function drawOverview(box) {
+  box.appendChild(el("div", "lead", esc(DATA.pages.map(p => { const m = p.metrics.find(x => x.kind === "sum") || p.metrics[0];
+    return m ? headline(p, m) : ""; }).filter(Boolean).join(" "))));
+  box.appendChild(el("h2", "", `Key metrics, ${monthName(state.monthB)} vs ${monthName(state.monthA)}`));
+  const kpis = el("div", "kpis"); box.appendChild(kpis);
+  for (const p of DATA.pages) p.metrics.slice(0, 3).forEach(m => kpiCard(kpis, p, m, p.title));
+  box.appendChild(el("h2", "", "Main trends"));
+  const trends = el("div", "grid"); box.appendChild(trends);
+  DATA.pages.forEach(p => { const m = p.metrics.find(x => x.kind === "sum") || p.metrics[0]; if (m) trendPanel(trends, p, m); });
+}
+
+function drawQuality(box) {
+  const q = DATA.quality;
+  const cards = el("div", "kpis"); box.appendChild(cards);
+  cards.appendChild(el("div", "kpi", `<div class="name">Quality score before cleaning</div><div class="score">${q.before} / 100</div>`));
+  if (q.after !== null) cards.appendChild(el("div", "kpi", `<div class="name">Quality score after cleaning</div><div class="score">${q.after} / 100</div>
+    <div class="small">${signed(+(q.after - q.before).toFixed(2), "")} points</div>`));
+  cards.appendChild(el("div", "kpi", `<div class="name">Issues found</div><div class="score">${q.issues.length}</div>
+    <div class="small">${q.issues.filter(i => i.done !== "Left as it is").length} acted on</div>`));
+  box.appendChild(el("h2", "", "Issues found and what was done"));
+  let html = "<table><tr><th>Check</th><th style='text-align:left'>Where</th><th>Rows affected</th><th>% of rows</th>" +
+    "<th style='text-align:left'>What it is</th><th style='text-align:left'>What was done</th></tr>";
+  q.issues.forEach(i => html += `<tr><td>${esc(i.check)}</td><td style="text-align:left">${esc(i.where)}</td><td>${i.rows.toLocaleString("en-US")}</td>
+    <td>${i.pct}%</td><td style="text-align:left">${esc(i.what)}</td><td style="text-align:left">${esc(i.done)}</td></tr>`);
+  box.appendChild(el("div", "panel", html + "</table>"));
+  if (q.steps.length) {
+    box.appendChild(el("h2", "", "Cleaning steps applied"));
+    let s = "<table><tr><th>Step</th><th style='text-align:left'>Table</th><th>Rows before</th><th>Rows after</th><th>Rows changed</th></tr>";
+    q.steps.forEach(x => s += `<tr><td>${esc(x.title)}</td><td style="text-align:left">${esc(x.table)}</td><td>${compact(x.rows_before)}</td>
+      <td>${compact(x.rows_after)}</td><td>${compact(x.rows_changed)}</td></tr>`);
+    box.appendChild(el("div", "panel", s + "</table>"));
+  }
+  box.appendChild(el("div", "note", "The raw data was never changed: cleaning wrote new clean tables, and this dashboard reads those."));
+}
+
+// ---------- controls ----------
+function option(value, text) { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; }
+function buildControls() {
+  for (const id of ["monthB", "monthA", "from", "to"]) {
+    const sel = document.getElementById(id);
+    MONTHS.forEach(m => sel.appendChild(option(m, monthName(m) + (PARTIAL.has(m) ? " (part month)" : ""))));
+    sel.value = state[id];
+    sel.onchange = () => { state[id] = sel.value; if (state.from > state.to) state[id === "from" ? "to" : "from"] = state[id]; draw(); };
+  }
+  document.getElementById("reset").onclick = () => {
+    state.monthB = complete[complete.length - 1] || MONTHS[MONTHS.length - 1]; state.monthA = complete[complete.length - 2] || MONTHS[0];
+    state.from = MONTHS[0]; state.to = MONTHS[MONTHS.length - 1];
+    DATA.pages.forEach(p => p.filters = p.filters.map(() => -1));
+    for (const id of ["monthB", "monthA", "from", "to"]) document.getElementById(id).value = state[id];
+    draw();
+  };
+  const tabs = document.getElementById("tabs");
+  TABS.forEach(t => { const b = el("button", "tab", esc(t.title)); b.type = "button"; b.dataset.id = t.id;
+    b.onclick = () => { state.tab = t.id; draw(); }; tabs.appendChild(b); });
+}
+function dimFilters(p) {   // the current tab's own filters (each subject area has its own dimensions)
+  const box = document.getElementById("dimfilters"); box.innerHTML = "";
+  if (!p) return;
+  p.dimensions.forEach((d, i) => {
+    const label = el("label", "", esc(d.label)); const sel = document.createElement("select");
+    sel.appendChild(option(-1, "All")); d.values.forEach((v, j) => sel.appendChild(option(j, v)));
+    sel.value = p.filters[i]; sel.onchange = () => { p.filters[i] = +sel.value; draw(); };
+    label.appendChild(sel); box.appendChild(label);
   });
 }
 
-function drawTable() {
-  let html = "<table><tr><th>Month</th>" + CUBE.metrics.map(m => `<th>${m.label}</th>`).join("") + "</tr>";
-  for (let i = state.to; i >= state.from; i--) {
-    html += `<tr><td>${monthName(CUBE.months[i])}</td>` + CUBE.metrics.map(m => `<td>${fmt(monthValue(m, i), m.unit)}</td>`).join("") + "</tr>";
-  }
-  document.getElementById("table").innerHTML = html + "</table>";
-}
-
 function draw() {
-  const active = CUBE.dimensions.map((d, i) => state.filters[i] >= 0 ? `${d.label}: ${d.values[state.filters[i]]}` : null).filter(Boolean);
+  const tab = TABS.find(t => t.id === state.tab), p = tab.page;
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.id === state.tab));
+  document.getElementById("bar").style.display = tab.id === "quality" ? "none" : "flex";
+  dimFilters(p);
+  const active = p ? p.dimensions.map((d, i) => p.filters[i] >= 0 ? `${d.label}: ${d.values[p.filters[i]]}` : null).filter(Boolean) : [];
   document.getElementById("filternote").textContent = active.length ? "Filtered to " + active.join(", ") + "." : "";
-  drawKpis(); drawTrends(); drawBreakdowns(); drawTable();
-  // The grid settles its column widths after the first chart is drawn; fit every chart to its panel.
-  requestAnimationFrame(() => document.querySelectorAll(".plot").forEach(d => d.data && Plotly.Plots.resize(d)));
+  const box = document.getElementById("content"); box.innerHTML = "";
+  if (tab.id === "overview") drawOverview(box); else if (tab.id === "quality") drawQuality(box); else drawPage(box, p);
+  requestAnimationFrame(() => box.querySelectorAll(".js-plotly-plot").forEach(d => Plotly.Plots.resize(d)));
 }
 buildControls(); draw();
 </script>

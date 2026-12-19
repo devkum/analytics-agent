@@ -1,11 +1,21 @@
 """
 dashboard/export.py: the interactive dashboard file. No AI here, so it costs nothing.
 
-One self-contained HTML file, like the report, for exploring the clean data:
-KPI cards, each metric over time, each metric by each main dimension, and
-filters for the months and for every dimension the semantic layer defines
-(city, category, plan... whatever this dataset has). It opens offline and can
-be emailed: no server, no accounts.
+One self-contained HTML file, like the report, for exploring the clean data.
+Day 6: it has tabs, like the pages of a Power BI report, made from the data:
+
+  Overview        the headline KPIs and trends of every subject area
+  one tab per     each main table with a time column and metrics on it
+  subject area    (Orders, Subscriptions, Product usage, Support tickets ...):
+                  KPI cards with a small trend, each metric over time, what
+                  changed between two months by each dimension (with "where the
+                  losses / gains came from"), totals by dimension, a table view
+  Data quality    the score before and after cleaning, the issues and what was done
+
+Every chart has a one-line takeaway above it, written by code from the numbers
+(no AI). A month picker chooses which two months to compare; each tab has
+filters for its dimensions. It opens offline and can be emailed: no server,
+no accounts.
 
 How it stays honest without a database inside the file:
 
@@ -45,6 +55,8 @@ MAX_DIMENSIONS = 3   # filters beyond three make the cube (and the page) too big
 TOP_VALUES = 8       # values kept per dimension; the rest become "Other"
 OTHER, BLANK = "Other", "(blank)"
 TEMPLATES = Path(__file__).parent / "templates"
+LOWER_IS_BETTER = ("cancel", "return", "refund", "churn", "delay", "late", "error", "complaint", "ticket",
+                   "cost", "time_to", "duration", "wait")   # a rise in these is bad news: shown in the accent colour
 AVG = re.compile(r"^\s*AVG\s*\((.+)\)\s*$", re.IGNORECASE | re.DOTALL)
 
 
@@ -102,9 +114,19 @@ def run(con, sql: str) -> list[tuple]:
     return con.execute(check.sql).fetchall()
 
 
-def build_cube(context: DatasetContext, db_path: Path | None = None) -> dict:
-    """The summary table the page adds up, plus everything it needs to label it."""
-    table = base_table(context)
+def fact_tables(context: DatasetContext) -> list[str]:
+    """Day 6: every table with a time column and at least one metric, most metrics first: one tab each."""
+    timed = {t.table for t in context.tables if t.time_column}
+    counts: dict[str, int] = {}
+    for m in context.metrics:
+        if m.table in timed:
+            counts[m.table] = counts.get(m.table, 0) + 1
+    return sorted(counts, key=lambda t: -counts[t])
+
+
+def build_cube(context: DatasetContext, db_path: Path | None = None, table: str | None = None) -> dict:
+    """The summary table one tab adds up, plus everything it needs to label it."""
+    table = table or base_table(context)
     if table is None:
         raise ValueError("No metric is on a table with a time column, so there is nothing to put over time.")
     time_col = context.table(table).time_column
@@ -130,6 +152,11 @@ def build_cube(context: DatasetContext, db_path: Path | None = None) -> dict:
 
         cells: dict[tuple, dict] = {}   # (month, dim values...) -> {measure: total}
         fixed: dict[str, dict] = {}
+        # Rows per cell, so the page can tell a part-covered month (data ending mid-month) from a real fall.
+        for row in run(con, f"{base} SELECT {month}{dim_cols}, COUNT(*) FROM base GROUP BY ALL"):
+            if row[0] is not None:
+                cell = (row[0], *[fold(i, v) for i, v in enumerate(row[1:-1])])
+                cells.setdefault(cell, {})["__rows"] = cells.get(cell, {}).get("__rows", 0) + row[-1]
         for m in metrics:
             kind = metric_kind(m)
             where = f" WHERE {m.filter}" if m.filter else ""
@@ -154,16 +181,21 @@ def build_cube(context: DatasetContext, db_path: Path | None = None) -> dict:
     months = sorted({c[0] for c in cells} | {mo for f in fixed.values() for mo in f})
     dim_values = [sorted({c[i + 1] for c in cells}, key=lambda v: (v == OTHER, v)) for i in range(len(dims))]
     measure_keys = [k for m in metrics if metric_kind(m) != "fixed"
-                    for k in ([m.name] if metric_kind(m) == "sum" else [m.name + "__sum", m.name + "__n"])]
+                    for k in ([m.name] if metric_kind(m) == "sum" else [m.name + "__sum", m.name + "__n"])] + ["__rows"]
     rows = [[months.index(c[0]), *[dim_values[i].index(v) for i, v in enumerate(c[1:])],
              *[round(t.get(k, 0), 4) for k in measure_keys]] for c, t in sorted(cells.items())]
+    info = context.table(table)
     return {
         "table": table,
+        "title": label(table),
+        "description": info.description if info else "",
         "months": months,
         "dimensions": [{"name": f"{d.table}.{d.column}", "label": label(d.column),
                         "values": dim_values[i]} for i, d in enumerate(dims)],
         "metrics": [{"name": m.name, "label": label(m.name), "unit": m.unit,
-                     "kind": metric_kind(m), "description": m.description} for m in metrics],
+                     "kind": metric_kind(m), "description": m.description,
+                     "lower": m.unit in ("days", "hours", "minutes") or any(w in m.name.lower() for w in LOWER_IS_BETTER)}
+                    for m in metrics],
         "measures": measure_keys,
         "rows": rows,
         "fixed": fixed,
@@ -171,22 +203,49 @@ def build_cube(context: DatasetContext, db_path: Path | None = None) -> dict:
     }
 
 
+def quality_summary(state) -> dict | None:
+    """Day 6: the Data quality tab: score before and after, each issue and what was done about it."""
+    before, after = getattr(state, "dq_report", None), getattr(state, "after_report", None)
+    if before is None:
+        return None
+    actions = getattr(state, "issue_actions", {}) or {}
+    steps = getattr(state, "steps", []) or []
+    fixed_by = {n: st.title for st in steps if st.accepted for n in st.fixes_issues}
+    issues = []
+    for n, i in enumerate(before.issues, start=1):
+        chosen = actions.get(n, {}).get("action", "")
+        done = fixed_by.get(n) or {"exclude": "Rows excluded", "flag": "Kept and flagged", "fill": "Filled with a default",
+                                    "sql": "Fixed with edited SQL"}.get(chosen, "Left as it is")
+        issues.append({"check": label(i.check), "where": f"{label(i.table)}" + (f" · {label(i.column)}" if i.column else ""),
+                       "severity": i.severity, "rows": i.rows_affected, "pct": round(i.pct_affected, 2),
+                       "what": i.description, "done": done})
+    return {
+        "before": before.quality_score, "after": after.quality_score if after else None,
+        "issues": issues,
+        "steps": [{"title": st.title, "table": label(st.table), "status": st.status, "rows_before": st.rows_before,
+                   "rows_after": st.rows_after, "rows_changed": st.rows_changed} for st in steps if st.accepted],
+    }
+
+
 def build_dashboard(state, path: Path | None = None) -> Path:
     """Write runs/<run_id>/dashboard.html from the clean tables and the approved semantic layer."""
-    cube = build_cube(state.context, state.db_path)
+    tables = fact_tables(state.context)
+    if not tables:
+        raise ValueError("No metric is on a table with a time column, so there is nothing to put over time.")
+    pages = [build_cube(state.context, state.db_path, t) for t in tables]
+    data = {"pages": pages, "quality": quality_summary(state)}
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"]))
     html = env.get_template("dashboard.html.j2").render(
         title="Data dashboard",
         summary=state.context.domain_summary, run_id=state.run_id,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
         # "</" inside a <script> would end it early, so it is written as "<\/" (same text to JavaScript).
-        cube_json=json.dumps(cube, separators=(",", ":")).replace("</", "<\\/"),
+        data_json=json.dumps(data, separators=(",", ":")).replace("</", "<\\/"),
         plotly_js=plotly.offline.get_plotlyjs(),
-        skipped=cube["skipped_metrics"],
     )
     path = path or state.logger.path.parent / "dashboard.html"
     path.write_text(html, encoding="utf-8")
     if getattr(state, "logger", None):
-        state.logger.log("dashboard_built", path=str(path), cells=len(cube["rows"]),
-                         dimensions=[d["name"] for d in cube["dimensions"]], metrics=len(cube["metrics"]))
+        state.logger.log("dashboard_built", path=str(path), tabs=[p["title"] for p in pages],
+                         cells=sum(len(p["rows"]) for p in pages))
     return path
