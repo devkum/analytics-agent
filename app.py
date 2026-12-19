@@ -36,6 +36,7 @@ from pydantic import ValidationError
 
 import config
 import orchestrator
+from core.export_clean import clean_data_zip
 from core import cleaning
 from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, unit_from_label
@@ -717,6 +718,11 @@ def stage_done() -> None:
     st.subheader("Clean tables")
     st.dataframe(pd.DataFrame([{"table": t, **info} for t, info in state.clean_summary.items()]),
                  hide_index=True, width="stretch")
+    # Day 6: take the clean tables anywhere (Excel, Sheets, BI tools), with the log of what was done to them.
+    st.download_button("Download the clean data (ZIP of CSVs + cleaning log)", data=clean_data_zip(state),
+                       file_name=f"clean_data_{state.run_id}.zip", mime="application/zip",
+                       help="Every clean table as a CSV (dq_flag_ columns kept), plus cleaning_log.csv and "
+                            "CLEANING_LOG.md: each step, its SQL, and the rows dropped, flagged or filled.")
 
     st.subheader("Steps")
     for step in state.steps:
