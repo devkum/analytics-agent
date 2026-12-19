@@ -25,8 +25,8 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
-from core.formatting import format_value, unit_from_label
-from dashboard.tables import finding_tables, table_html
+from core.formatting import format_period, format_value, unit_from_label
+from dashboard.tables import finding_tables, humanize, table_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from schemas.report import ChartSpec, ReportDraft
 
@@ -44,8 +44,10 @@ def chart_html(spec: ChartSpec, results: dict, context, first: bool) -> str:
         body = "".join("<tr>" + "".join(f"<td>{escape(format_value(r.get(c)))}</td>" for c in result.columns) + "</tr>"
                        for r in rows)
         return f"<p class='chart-title'>{escape(spec.title)}</p><table class='data'><tr>{head}</tr>{body}</table>"
+    fixed = fig.layout.width is not None   # Day 6: bar charts are sized to their number of bars
     return fig.to_html(full_html=False, include_plotlyjs=True if first else False,
-                       config=plotly_config(spec.title))
+                       default_width=f"{fig.layout.width}px" if fixed else "100%",
+                       config=plotly_config(spec.title, responsive=not fixed))
 
 
 def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: list[int],
@@ -65,6 +67,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
             first_chart = False
         findings.append({
             "headline": f.headline, "detail": f.detail, "confidence": CONFIDENCE[f.confidence],
+            "next_check": f.next_check,
             "tables": [table_html(t) for t in finding_tables(f, results, state.context)],
             "confidence_key": f.confidence, "chart": html, "chart_source": spec.source if spec else "",
             "numbers": [{"display": format_value(r.value, unit_from_label(r.label)), "label": r.label,
@@ -82,12 +85,14 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
     html = env.get_template("report.html.j2").render(
         title=fill(draft.title, numbers),
         summary=fill(draft.executive_summary, numbers),
+        takeaways=[fill(t, numbers) for t in draft.key_takeaways],
         recommendations=[fill(r, numbers) for r in draft.recommendations],
         question=run.question, run_id=state.run_id, model=run.model, approved_by=approved_by,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
-        kpis=[{"metric": k.metric, "value": format_value(k.value_b, k.unit), "previous": format_value(k.value_a, k.unit),
+        kpis=[{"metric": humanize(k.metric), "value": format_value(k.value_b, k.unit), "previous": format_value(k.value_a, k.unit),
                "change": None if k.pct_change is None else f"{k.pct_change:+.1f}%",
-               "down": (k.pct_change or 0) < 0, "period_a": k.period_a, "period_b": k.period_b}
+               "down": (k.pct_change or 0) < 0, "period_a": format_period(k.period_a),
+               "period_b": format_period(k.period_b)}
               for k in state.kpis],
         findings=findings, dropped=len(run.result.findings) - len(keep),
         caveats=run.result.caveats, not_established=run.result.not_established,

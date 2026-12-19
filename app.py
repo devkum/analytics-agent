@@ -973,7 +973,10 @@ def show_chart(spec, results, key: str) -> None:
     else:
         # theme=None: draw the chart exactly as our code styled it. Streamlit's own theme would
         # otherwise override the fonts, colours and spacing (the report never had that problem).
-        st.plotly_chart(fig, width="stretch", key=key, theme=None, config=plotly_config(spec.title))
+        # Day 6: bar charts and bridges have a width that fits their number of bars; lines use the full width.
+        fixed = fig.layout.width is not None
+        st.plotly_chart(fig, width="content" if fixed else "stretch", key=key, theme=None,
+                        config=plotly_config(spec.title, responsive=not fixed))
     st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}). The camera icon above the chart "
                "downloads it as a PNG.")
 
@@ -1139,7 +1142,7 @@ def chart_options(n: int) -> dict:
     options = {}
     if n in ss.state.charts:
         options[f"Claude's pick: {ss.state.charts[n].title}"] = ss.state.charts[n]
-    for spec in candidate_specs(run.result, n, run.results_by_id):
+    for spec in candidate_specs(run.result, n, run.results_by_id, run.plan.question_type):
         label = f"{spec.chart_type.title()} of {spec.source} ({run.results_by_id[spec.source].tool})"
         if spec != ss.state.charts.get(n):
             options[label] = spec
