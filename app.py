@@ -52,6 +52,7 @@ from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from dashboard.tables import finding_tables, formatted_rows, table_html
 from schemas.analysis import QUESTION_TYPES, AnalysisPlan
 from data.generate_ecommerce import generate
+from data.generate_saas import generate as generate_saas
 from schemas.context import DatasetContext
 from schemas.report import ReportDraft
 from tools.registry import TOOLS, run_tool
@@ -297,11 +298,19 @@ def stage_load() -> None:
     left, right = st.columns(2)
     with left:
         st.subheader("Demo data")
-        st.write("A fake online shop: orders, customers, products and deliveries, June to November 2026.")
+        st.write("Two fake businesses, June to November 2026, to show the tool works for any industry.")
+        st.caption("**Online shop:** orders, customers, products and deliveries. Try: *Why did revenue fall in "
+                   "November compared with October?*")
         if st.button("Use the demo e-commerce data", type="primary"):
             if not list(config.RAW_DATA_DIR.glob("*.csv")):
                 generate(config.RAW_DATA_DIR)
             start(config.RAW_DATA_DIR)
+        st.caption("**Software company (SaaS):** accounts, monthly subscription invoices (MRR), weekly product "
+                   "usage and support tickets. Try: *Why did MRR fall in November?*")
+        if st.button("Use the demo SaaS data"):
+            if not list(config.SAAS_DATA_DIR.glob("*.csv")):
+                generate_saas(config.SAAS_DATA_DIR)
+            start(config.SAAS_DATA_DIR)
     with right:
         st.subheader("Your own CSVs")
         files = st.file_uploader("Upload one or more CSV files", type="csv", accept_multiple_files=True)

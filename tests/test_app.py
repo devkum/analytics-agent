@@ -274,3 +274,11 @@ def test_open_dashboard_from_the_report_page(app):
     assert state.dashboard_path is None                      # never built on the clean data page
     click(at, "📊 Open dashboard")
     assert state.dashboard_path is not None and state.dashboard_path.exists()
+
+
+def test_saas_demo_loads(app, tmp_path, monkeypatch):
+    """Day 6: the second demo dataset loads from the same page, through the same pipeline."""
+    monkeypatch.setattr(config, "SAAS_DATA_DIR", tmp_path / "saas")
+    click(app, "Use the demo SaaS data")
+    assert [p.table_name for p in app.session_state["state"].profiles] == [
+        "accounts", "product_usage", "subscriptions", "support_tickets"]
