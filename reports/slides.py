@@ -84,6 +84,7 @@ MARGIN = Inches(0.6)
 TITLE_TOP, TITLE_H = Inches(0.7), Inches(1.0)   # bottom-anchored, so a two-line title grows upwards
 BODY_TOP = Inches(2.15)
 FOOTER_TOP = HEIGHT - Inches(0.5)
+CONTINUED_ROOM = FOOTER_TOP - Inches(0.6) - Inches(1.9)   # table room on a continuation slide
 CONTENT_W = WIDTH - 2 * MARGIN
 LEFT_W = Inches(7.6)                           # the chart column on a finding slide
 RIGHT_X = MARGIN + LEFT_W + Inches(0.4)
@@ -553,6 +554,71 @@ def cell_borders(cell, top: RGBColor | None = None, bottom: RGBColor | None = No
 
 
 ROW_H = Inches(0.36)
+CELL_PAD = Inches(0.2)   # left + right cell margins
+
+
+def column_widths(t: SummaryTable, width) -> list[Emu]:
+    """
+    Number columns get just what they need (their longest value or header word, so "Accounts" never breaks
+    mid-word); text columns share the rest in proportion to their longest entry. So "No November invoice
+    (inferred cancelled)" wraps less and "1,044" doesn't take a quarter of the table.
+    """
+    cols = len(t.header)
+    per_char = 12700 * SIZE_SMALL * 0.6
+    need = {}
+    for c in range(cols):
+        if t.numeric[c] and c > 0:
+            longest = max([len(str(r[c])) for r in t.rows] + [len(w) for w in str(t.header[c]).split()] + [4])
+            need[c] = E(longest * per_char + CELL_PAD + Inches(0.05))
+    text_cols = [c for c in range(cols) if c not in need]
+    left = width - sum(need.values())
+    if not text_cols or left < Inches(1.0) * len(text_cols):   # very wide tables: share evenly
+        return [E(width / cols)] * (cols - 1) + [E(width - E(width / cols) * (cols - 1))]
+    weights = {c: max(6, min(40, max([len(str(t.header[c]))] + [len(str(r[c])) for r in t.rows]))) for c in text_cols}
+    total = sum(weights.values())
+    widths = [need[c] if c in need else E(left * weights[c] / total) for c in range(cols)]
+    widths[-1] = E(width - sum(widths[:-1]))
+    return widths
+
+
+def row_heights(t: SummaryTable, widths: list[Emu], size: int) -> list[Emu]:
+    """Each row's height from its tallest wrapped cell (the header too), never less than ROW_H."""
+    heights = []
+    for values in [t.header, *t.rows]:
+        tallest = max(text_height(str(v), size, max(1, w - CELL_PAD), line_spacing=1.25, char_w=0.5)
+                      for v, w in zip(values, widths))
+        heights.append(E(max(ROW_H * size / SIZE_SMALL, tallest + Inches(0.1))))
+    return heights
+
+
+def table_height(t: SummaryTable, width, size: int = SIZE_SMALL) -> Emu:
+    return E(sum(row_heights(t, column_widths(t, width), size)))
+
+
+def fit_table(t: SummaryTable, width, room) -> tuple[int, list[SummaryTable]]:
+    """
+    The largest font (12, 11, then 10) at which the table fits the room. If even 10 doesn't fit, the rows are
+    split into parts that each fit: the header repeats on every part, and a Total row stays on the last part.
+    Returns (size, parts); parts[0] is for this slide, the rest for continuation slides (full width).
+    """
+    for size in (SIZE_SMALL, 11, SIZE_CAPTION):
+        if table_height(t, width, size) <= room:
+            return size, [t]
+    size = SIZE_CAPTION
+    parts, rows, w = [], list(t.rows), width
+    while rows:
+        part = []
+        while rows:
+            trial = SummaryTable(title=t.title, header=t.header, rows=part + [rows[0]], numeric=t.numeric)
+            if part and table_height(trial, w, size) > room:
+                break
+            part.append(rows.pop(0))
+        parts.append(SummaryTable(title=t.title, header=t.header, rows=part, numeric=t.numeric, note=t.note,
+                                  sources=t.sources))
+        w, room = CONTENT_W, CONTINUED_ROOM   # continuation slides use the full width
+    if len(parts) > 1 and len(parts[-1].rows) == 1 and len(parts[-2].rows) > 1:   # never a Total on its own
+        parts[-1].rows.insert(0, parts[-2].rows.pop())
+    return size, parts
 
 
 def add_table(slide, t: SummaryTable, left, top, width, size: int = SIZE_SMALL):
@@ -561,7 +627,9 @@ def add_table(slide, t: SummaryTable, left, top, width, size: int = SIZE_SMALL):
     between rows, a navy rule above the total, numbers right-aligned, falls in the highlight colour.
     """
     rows, cols = len(t.rows) + 1, len(t.header)
-    shape = slide.shapes.add_table(rows, cols, E(left), E(top), E(width), E(ROW_H * rows))
+    widths = column_widths(t, width)
+    heights = row_heights(t, widths, size)
+    shape = slide.shapes.add_table(rows, cols, E(left), E(top), E(width), E(sum(heights)))
     table = shape.table
     tbl_pr = shape._element.graphic.graphicData.tbl.tblPr
     style = tbl_pr.find(qn("a:tableStyleId"))
@@ -569,14 +637,11 @@ def add_table(slide, t: SummaryTable, left, top, width, size: int = SIZE_SMALL):
         style.text = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"   # "No Style, No Grid": we draw our own rules
     for flag in ("firstRow", "bandRow"):
         tbl_pr.set(flag, "0")
-    first = E(width * (0.36 if cols <= 4 else 0.26))
-    table.columns[0].width = first
-    rest = E((width - first) / (cols - 1)) if cols > 1 else 0
-    for c in range(1, cols):
-        table.columns[c].width = rest
+    for c in range(cols):
+        table.columns[c].width = widths[c]
     total_row = rows - 1 if t.rows and t.rows[-1][0] == "Total" else None
     for r in range(rows):
-        table.rows[r].height = E(ROW_H)
+        table.rows[r].height = heights[r]
         values = t.header if r == 0 else t.rows[r - 1]
         for c in range(cols):
             cell = table.cell(r, c)
@@ -698,13 +763,16 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     # The code-written takeaway ("Revenue fell 6.4%. Of the revenue lost, 95% came from Pune...") under the title.
     top = lead_line(slide, " ".join(x for x in (link, next((t.driver for t in tables if t.driver), "")) if x))
     bottom = FOOTER_TOP - Inches(0.25)
-    note = ""
+    note, continuations = "", []
     if spec is not None:
         drawn = add_chart(slide, spec, results[spec.source], state.context, MARGIN, top, bottom - top - Inches(0.35))
         note = drawn[1] if drawn else ""
     elif tables:
-        add_table(slide, tables[0], MARGIN, top, LEFT_W)
-        note = tables[0].note
+        room = bottom - top - Inches(0.35)
+        size, parts = fit_table(tables[0], LEFT_W, room)
+        add_table(slide, parts[0], MARGIN, top, LEFT_W, size=size)
+        note = tables[0].note if len(parts) == 1 else f"Continued on the next slide ({len(parts)} parts)."
+        continuations = parts[1:]
     if note:
         add_text(slide, note, MARGIN, bottom - Inches(0.25), LEFT_W, Inches(0.25), size=SIZE_CAPTION, color=MUTED)
 
@@ -733,6 +801,16 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
                  space_after=0)
         add_text(slide, f.next_check, x, y + pad + Inches(0.4), w, settle_h - 2 * pad - Inches(0.4),
                  size=SIZE_SMALL + 1, color=WHITE, space_after=0)
+    # A table too long for one slide even at the smallest size continues on the next slides (full width),
+    # headers repeated, the Total row on the last part.
+    for k, part in enumerate(continuations, start=2):
+        more = deck.content(f"{no_period(f.headline)} (continued, {k} of {len(continuations) + 1})",
+                            source=f"Source: Analytics Agent, run {state.run_id}. Every number traced by code to "
+                                   f"tool results {sources or 'n/a'}.", eyebrow=f"Finding {deck.finding}")
+        add_table(more, part, MARGIN, BODY_TOP - Inches(0.1), CONTENT_W, size=SIZE_CAPTION)
+        if k == len(continuations) + 1 and part.note:
+            add_text(more, part.note, MARGIN, BODY_TOP + table_height(part, CONTENT_W, SIZE_CAPTION),
+                     CONTENT_W, Inches(0.3), size=SIZE_CAPTION, color=MUTED)
 
 
 def split_slide(deck: Deck, state, n: int) -> None:
@@ -767,7 +845,7 @@ def split_slide(deck: Deck, state, n: int) -> None:
         subheading(slide, t.title, x, top, w, NAVY if t is lead else MUTED)
         add_table(slide, t, x, top + Inches(0.45), w)
         if t.note:
-            add_text(slide, t.note, x, top + Inches(0.6) + ROW_H * (len(t.rows) + 1), w, Inches(0.5),
+            add_text(slide, t.note, x, top + Inches(0.6) + table_height(t, w), w, Inches(0.5),
                      size=SIZE_CAPTION, color=MUTED)
 
     if len(ordered) == 2:
@@ -832,13 +910,13 @@ def appendix(deck: Deck, state, keep: list[int]) -> None:
     slide, y = None, limit
     for n, t in tables:
         rows = min(len(t.rows), 7)
-        need = Inches(0.45) + ROW_H * (rows + 1) + (Inches(0.35) if t.note else 0)
+        shown = SummaryTable(title=t.title, header=t.header, rows=t.rows[:rows], numeric=t.numeric)
+        need = Inches(0.45) + table_height(shown, CONTENT_W) + (Inches(0.35) if t.note else 0)
         if slide is None or y + need > limit:
             slide, y = deck.content("Supporting tables", eyebrow="Appendix"), BODY_TOP
         subheading(slide, f"Finding {keep.index(n) + 1}: {t.title}", MARGIN, y, CONTENT_W)
-        shown = SummaryTable(title=t.title, header=t.header, rows=t.rows[:rows], numeric=t.numeric)
         add_table(slide, shown, MARGIN, y + Inches(0.42), CONTENT_W)
-        y += Inches(0.45) + ROW_H * (rows + 1)
+        y += Inches(0.45) + table_height(shown, CONTENT_W)
         if t.note:
             add_text(slide, t.note, MARGIN, y + Inches(0.06), CONTENT_W, Inches(0.25), size=SIZE_CAPTION, color=MUTED)
             y += Inches(0.35)
