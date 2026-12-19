@@ -165,6 +165,7 @@ def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[Cleanin
     )
     state.clean_summary = cleaning.rebuild(state.steps, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.dashboard_path = None
     state.logger.log("quality_after_cleaning", before=state.dq_report.quality_score,
                      after=state.after_report.quality_score)
 
@@ -172,11 +173,13 @@ def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[Cleanin
 def revert_step(state: RunState, step_id: str) -> None:
     state.clean_summary = cleaning.revert(state.steps, step_id, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.dashboard_path = None   # built from the old clean tables: rebuilt when next opened
 
 
 def reapply_step(state: RunState, step_id: str) -> None:
     state.clean_summary = cleaning.reapply(state.steps, step_id, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.dashboard_path = None
 
 
 # ---------------------------------------------------------------------------
