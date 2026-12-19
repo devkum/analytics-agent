@@ -28,7 +28,7 @@ import config
 
 from core import database
 from schemas.context import DatasetContext
-from tools import generic
+from tools import generic, stats_tools
 from tools.base import ToolError, ToolResult
 
 PERIOD_HELP = "'YYYY-MM' for a month, or 'YYYY-MM-DD..YYYY-MM-DD' for a date range (both days included)."
@@ -94,6 +94,82 @@ class TopNArgs(BaseModel):
     filters: dict[str, str | list[str]] | None = Field(default=None, description=FILTER_HELP)
 
 
+# --- Day 7: the statistical lens -------------------------------------------------------------
+
+class CheckArgs(BaseModel):
+    metric: str
+    period_a: str = Field(description="The earlier period. " + PERIOD_HELP)
+    period_b: str = Field(description="The later period. " + PERIOD_HELP)
+    filters: dict[str, str | list[str]] | None = Field(default=None, description=FILTER_HELP)
+
+
+class MixArgs(CheckArgs):
+    dimension: str = Field(description="The groups whose mix may have shifted, as 'column' or 'table.column'.")
+    weight_metric: str | None = Field(default=None, description=(
+        "Optional: the additive count the metric is an average over (order_count for average order value). "
+        "Found automatically when left out."))
+
+
+class ExpectedArgs(BaseModel):
+    metric: str
+    period: str = Field(description="The period to judge. " + PERIOD_HELP)
+    history: int = Field(default=6, ge=4, le=24, description="How many earlier periods of the same length make the baseline.")
+    filters: dict[str, str | list[str]] | None = Field(default=None, description=FILTER_HELP)
+
+
+class UnusualArgs(TrendArgs):
+    pass
+
+
+class ParetoArgs(BaseModel):
+    metric: str
+    dimension: str
+    period: str = Field(description=PERIOD_HELP)
+    filters: dict[str, str | list[str]] | None = Field(default=None, description=FILTER_HELP)
+
+
+class CorrelationArgs(BaseModel):
+    metric_x: str
+    metric_y: str
+    start: str = Field(description="First period. " + PERIOD_HELP)
+    end: str = Field(description="Last period. " + PERIOD_HELP)
+    dimension: str | None = Field(default=None, description="Compare across the segments of this dimension...")
+    grain: Literal["day", "week", "month"] | None = Field(default=None, description="...or over time at this grain. Give one of the two.")
+
+
+ENTITY_HELP = "The id column that identifies who is active, e.g. account_id or user_id."
+CONDITION_HELP = ("Optional SQL condition on the table's columns that makes a row count as activity, e.g. "
+                  "'sessions > 0'. Leave empty if every row is activity.")
+
+
+class ActiveArgs(BaseModel):
+    table: str = Field(description="An activity table with a time column (usage, events, orders).")
+    entity_column: str = Field(description=ENTITY_HELP)
+    start: str = Field(description="First period. " + PERIOD_HELP)
+    end: str = Field(description="Last period. " + PERIOD_HELP)
+    grain: Literal["day", "week", "month"] = "month"
+    condition: str | None = Field(default=None, description=CONDITION_HELP)
+
+
+class RetentionArgs(BaseModel):
+    table: str = Field(description="An activity table with a time column (usage, events, orders).")
+    entity_column: str = Field(description=ENTITY_HELP)
+    start: str = Field(description="First cohort period. " + PERIOD_HELP)
+    end: str = Field(description="Last cohort period. " + PERIOD_HELP)
+    grain: Literal["week", "month"] = "month"
+    periods: int = Field(default=6, ge=1, le=12, description="How many periods after the first to follow each cohort.")
+    condition: str | None = Field(default=None, description=CONDITION_HELP)
+
+
+class FunnelArgs(BaseModel):
+    table: str = Field(description="An events table with a time column.")
+    entity_column: str = Field(description=ENTITY_HELP)
+    step_column: str = Field(description="The column holding the event name, e.g. event or status.")
+    steps: list[str] = Field(description="The event names in funnel order, e.g. ['signup', 'trial_start', 'paid'].")
+    start: str = Field(description="First period. " + PERIOD_HELP)
+    end: str = Field(description="Last period. " + PERIOD_HELP)
+
+
 @dataclass
 class Tool:
     name: str
@@ -122,9 +198,42 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("trend", "A metric per day, week or month over a range, with the peak, the low and the biggest move "
          "worked out. Use it to see when a change started.",
          TrendArgs, generic.trend),
-    Tool("distribution", "Percentiles and a histogram of a measure column. Use it to see spread and outliers.",
-         DistributionArgs, generic.distribution),
+    Tool("distribution", "Percentiles (1st to 99th), a histogram, the shape in words (symmetric or lopsided, "
+         "and so whether the median is the fairer 'typical' value), how much the top 1% of rows holds, and how "
+         "many values are unusual. Use it when an average may be pulled by a few big values.",
+         DistributionArgs, stats_tools.distribution),
     Tool("top_n", "The top or bottom segments of a dimension by a metric in one period.", TopNArgs, generic.top_n),
+    Tool("check_change", "Is a change real, or could it be random noise? Runs the right test for the metric "
+         "(rates: two-proportion test; averages: t-test; counts: Poisson test per day; totals: day-by-day "
+         "t-test) and returns a p-value, a 95% range for the difference and a verdict in words. Use it before "
+         "calling a change or a segment's change 'established'.", CheckArgs, stats_tools.check_change),
+    Tool("outlier_effect", "The same comparison with and without unusually large or small values. Says "
+         "whether the change holds without them. Use it when a total or average may be driven by a few rows.",
+         CheckArgs, stats_tools.outlier_effect),
+    Tool("mix_vs_rate", "Splits the change in an average or rate (average order value, late rate) into a mix "
+         "effect (the weight shifted between groups) and a rate effect (each group's own value changed). Use it "
+         "whenever an average moved.", MixArgs, stats_tools.mix_vs_rate),
+    Tool("expected_range", "Is one period's value outside what is normal for this metric, judged from the "
+         "periods just before it? Use it to say whether a change is unusual or just normal ups and downs.",
+         ExpectedArgs, stats_tools.expected_range),
+    Tool("calendar_check", "How much of a change is the calendar: per-day change (31 vs 30 days) and what the "
+         "later period would have been on the earlier period's weekday pattern. Use it for any month-on-month "
+         "change in a total.", CheckArgs, stats_tools.calendar_check),
+    Tool("unusual_points", "Days, weeks or months that stand out from their own recent past (days compare with "
+         "the same weekday). Use it to find when something broke, or one-off spikes.", UnusualArgs,
+         stats_tools.unusual_points),
+    Tool("pareto", "How concentrated a metric is: segments from biggest to smallest with running share, and how "
+         "few make 80% of the total. Use it for 'who matters most' questions.", ParetoArgs, stats_tools.pareto),
+    Tool("correlation", "Do two metrics move together, across the segments of a dimension or over time? Pearson "
+         "and Spearman with p-values. A correlation is never proof of cause.", CorrelationArgs,
+         stats_tools.correlation),
+    Tool("active_users", "Distinct active ids (users, accounts) per day, week or month, split into new and "
+         "returning. Product analytics.", ActiveArgs, stats_tools.active_users),
+    Tool("retention_cohort", "Cohorts by first activity: of the ids that started in each month (or week), the "
+         "share active again 1, 2, ... periods later. Product analytics: retention and churn.", RetentionArgs,
+         stats_tools.retention_cohort),
+    Tool("funnel", "Of the ids that did step 1, how many went on to each later step, in order. Product "
+         "analytics: conversion.", FunnelArgs, stats_tools.funnel),
     Tool("run_sql", "Runs one read-only SELECT. Use it only when no other tool fits; it is checked by the SQL guard "
          "and limited to 1,000 rows.", RunSqlArgs, generic.run_sql),
 ]}

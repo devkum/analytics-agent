@@ -46,7 +46,7 @@ from core import database
 from core.llm import BudgetExceeded, LLMError, load_prompt
 from core.provenance import check_findings
 from core.writing import finding_problems
-from schemas.analysis import AnalysisPlan, AnalysisResult, ProvenanceIssue
+from schemas.analysis import CHECKS, AnalysisPlan, AnalysisResult, ProvenanceIssue
 from schemas.context import DatasetContext
 from tools.base import ToolResult, resolve_table
 from tools.registry import TOOLS, result_for_ai, run_tool
@@ -223,6 +223,9 @@ def plan_as_text(plan: AnalysisPlan) -> str:
     """The approved plan as text for Claude, including anything the analyst added."""
     text = f"Question type: {plan.question_type}\n\n" + "\n".join(
         f"{n}. {s.step} (tool: {s.tool or 'your choice'})" for n, s in enumerate(plan.steps, start=1))
+    if plan.checks:   # Day 7: the statistical lens, chosen at the plan step and approved by the reviewer
+        text += "\n\nStatistical checks to run (on the main change and the main driver only):\n" + "\n".join(
+            f"- {c}: {CHECKS[c]}" for c in plan.checks)
     if plan.analyst_notes.strip():
         text += (
             "\n\nThe analyst added these instructions from their knowledge of the business. They take priority "

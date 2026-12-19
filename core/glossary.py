@@ -42,6 +42,32 @@ TERMS = {
                        "the same way for growing segments.",
     "step_cap": "The most tool calls the agent may make: about 2 per plan step and per instruction of yours, plus "
                 "3 spare, at most 30. The budget cap is the real cost guard.",
+    # Day 7: the statistical lens
+    "statistical_checks": "Checks that make the answer trustworthy, picked for the kind of question: is the change "
+                          "real or noise, how much is the calendar, did the mix shift, does it hold without "
+                          "extreme values. They change a finding's confidence, and become a finding only when "
+                          "they change the answer.",
+    "p_value": "If nothing had really changed, how often would random noise alone give a gap this big? 0.01 = "
+               "1 time in 100, so very likely real. Below 0.05 we call it 'probably real'; above it, 'could be noise'.",
+    "confidence_interval": "The range the true difference very likely sits in (95%). Example: -340K to -208K a "
+                           "day: the drop is real, and somewhere in that range. A range that crosses zero means "
+                           "'no change' is still possible.",
+    "unusual_values": "Values far outside the usual spread, when two standard rules agree: past Q3 + 3 x IQR (the "
+                      "middle half's width) and more than 3.5 'typical deviations' from the median. Example: one "
+                      "order of 250,000 when most are 1,000 to 10,000.",
+    "cap": "Winsorizing: values below the 1st percentile become the 1st percentile, above the 99th become the "
+           "99th. Every row stays; a few extreme values stop dragging the average around.",
+    "mix_effect": "An average can fall while every group's own average rises, if the mix shifts toward cheaper "
+                  "groups. Mix effect = the part from the shift in weights; rate effect = the part from the groups "
+                  "themselves. The two add up to the change.",
+    "calendar_effect": "How much of a change is just the calendar. October has 31 days, November 30, so November "
+                       "'loses' about 3% before anything happens; more weekends can matter too.",
+    "expected_range": "The normal range for a metric, from its own recent past: the typical value (median) +- 3 "
+                      "robust deviations. A value outside it is unusual; inside it, normal ups and downs.",
+    "median": "The middle value: half the rows are below it, half above. Fairer than the average when a few big "
+              "values pull the average up (order values, salaries).",
+    "retention": "Of the customers who started in a month (a cohort), the share still active 1, 2, 3 months later. "
+                 "A cohort with much lower retention points to something that went wrong at that time.",
     "placeholder": "A number in the report's words is written as {n3}; code swaps in the traced value, so the "
                    "report can't contain a number nobody computed.",
 }
