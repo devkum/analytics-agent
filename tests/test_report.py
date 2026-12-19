@@ -153,7 +153,7 @@ def test_report_needs_a_finding(state):
 
 
 def test_powerpoint_export(state):
-    """Day 5: the same approved report as a .pptx: title, summary, a slide per kept finding, caveats."""
+    """Day 6: a business deck: title, executive summary, one slide per finding, next steps, appendix."""
     from pptx import Presentation
 
     keep = [1, 2]
@@ -161,16 +161,22 @@ def test_powerpoint_export(state):
     orchestrator.approve_report(state, state.report_draft, state.report_draft, keep=keep, charts=charts)
     deck = Presentation(str(state.slides_path))
     assert state.slides_path.name == "report.pptx"
-    assert len(deck.slides) == 2 + len(keep) + 1                     # title, summary, findings, caveats
     texts = lambda slide: " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
-    assert "Pune drove November" in texts(deck.slides[0])
-    assert "Summary" in texts(deck.slides[1]) and state.kpis[0].metric in texts(deck.slides[1]).lower()
+    titles = [texts(s) for s in deck.slides]
+    assert "Pune drove November" in titles[0]                             # title slide: the main conclusion
+    assert "Executive summary" in titles[1] and "Revenue" in titles[1]    # summary with the KPI cards
     finding = deck.slides[3]
-    assert "Pune lost the most revenue." in texts(finding)
+    assert texts(finding).startswith("Pune lost the most revenue")       # the action title, no full stop
+    assert "Pune lost the most revenue." not in texts(finding)
+    assert "What it means" in texts(finding)
+    assert any("Recommended next steps" in t for t in titles)
+    assert any("Appendix" in t for t in titles) and any("Data notes and method" in t for t in titles)
     charts_on = [sh for sh in finding.shapes if sh.has_chart]
-    tables_on = [sh for sh in finding.shapes if sh.has_table]
-    assert charts_on and tables_on                                    # a real chart and a real table
-    assert tables_on[0].table.cell(0, 0).text == "City"               # the readable breakdown table
+    assert charts_on                                                      # a real, editable chart
     # the chart holds the tool result's own numbers (Edit Data in PowerPoint shows them)
     worst = min(state.analysis.results_by_id["t2"].rows, key=lambda r: r["change"])
     assert worst["change"] in list(charts_on[0].chart.plots[0].series[0].values)
+    tables = [sh for s in deck.slides for sh in s.shapes if sh.has_table]
+    assert tables and tables[0].table.cell(0, 0).text == "Metric"         # supporting tables in the appendix
+    # every page but the navy title and divider slides carries a page number in the footer
+    assert " 2 " in texts(deck.slides[1])
