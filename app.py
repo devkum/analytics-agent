@@ -1313,7 +1313,7 @@ def story_builder(analyses: list) -> None:
     you review and adjust it here; only then is the combined report built. Like the other checkpoints:
     the AI proposes, you decide.
     """
-    from agents.story_agent import plan_problems, propose_story
+    from agents.story_agent import plan_problems, propose_story, revise_story
     from schemas.story import ROLES, DroppedFinding, StoryItem, StoryPlan
 
     state = ss.state
@@ -1348,43 +1348,63 @@ def story_builder(analyses: list) -> None:
     title = st.text_input("Title", plan.title, key=f"st_title_{sv}")
     summary = st.text_area("Summary", plan.summary, key=f"st_sum_{sv}", height=fit_height(plan.summary))
 
-    st.markdown("**The storyline.** Untick a finding to leave it out; change the numbers to reorder.")
-    groups, dropped = [], []
+    st.markdown("**The storyline.** Ticked findings are in the story, in this order (change the numbers to "
+                "reorder). Claude left the unticked ones out, with its reason under each; tick one to bring it in.")
+    groups, dropped, picks = [], [], []
+    left_out = {(d.analysis, d.finding): d for d in plan.dropped}
+    last = len(plan.groups) - 1
     for g_i, g in enumerate(plan.groups):
         if relationship == "separate_topics" or len(plan.groups) > 1:
             st.markdown(f"_{g.topic}_: {g.question}")
+        entries = [(item, True) for item in g.items]
+        if g_i == last:   # the left-out findings sit in the same list, unticked, at the end
+            entries += [(StoryItem(analysis=d.analysis, finding=d.finding, role="follow_up"), False) for d in plan.dropped]
         rows = []
-        for i_i, item in enumerate(g.items):
+        for i_i, (item, start) in enumerate(entries):
             c0, c1, c2 = st.columns([1, 6, 2])
             pos = c0.number_input("Order", 1, 99, i_i + 1, key=f"st_pos_{sv}_{g_i}_{i_i}", label_visibility="collapsed")
             keep = c1.checkbox(f"Analysis {item.analysis}, finding {item.finding}: {headline(item.analysis, item.finding)}",
-                               value=True, key=f"st_keep_{sv}_{g_i}_{i_i}")
-            c2.caption(ROLES[item.role])
-            if item.link:
+                               value=start, key=f"st_keep_{sv}_{g_i}_{i_i}")
+            c2.caption(ROLES[item.role] if start else "Left out")
+            if not start:
+                c1.caption(f"Why left out: {left_out[(item.analysis, item.finding)].reason}")
+            elif item.link:
                 c1.caption(f"Lead-in: {item.link}")
             if keep:
                 rows.append((pos, i_i, item))
             else:
-                dropped.append(DroppedFinding(analysis=item.analysis, finding=item.finding, reason="the reviewer left it out"))
-        groups.append(g.model_copy(update={"items": [it for _, _, it in sorted(rows, key=lambda r: (r[0], r[1]))]}))
-    if plan.dropped:
-        st.markdown("**Left out, and why.** Tick one to put it back at the end of the story.")
-    for d_i, d in enumerate(plan.dropped):
-        if st.checkbox(f"Analysis {d.analysis}, finding {d.finding}: {headline(d.analysis, d.finding)}",
-                       key=f"st_back_{sv}_{d_i}", help=d.reason):
-            groups[-1].items.append(StoryItem(analysis=d.analysis, finding=d.finding, role="follow_up"))
-        else:
-            st.caption(f"Why: {d.reason}")
-            dropped.append(d)
+                dropped.append(left_out.get((item.analysis, item.finding)) or
+                               DroppedFinding(analysis=item.analysis, finding=item.finding, reason="the reviewer left it out"))
+        ordered = [it for _, _, it in sorted(rows, key=lambda r: (r[0], r[1]))]
+        picks += [(it.analysis, it.finding) for it in ordered]
+        groups.append(g.model_copy(update={"items": ordered}))
     edited = plan.model_copy(update={"relationship": relationship, "title": title.strip() or plan.title,
                                      "summary": summary.strip() or plan.summary,
                                      "groups": [g for g in groups if g.items] or groups, "dropped": dropped})
     if relationship == "one_story" and len(edited.groups) > 1:   # one story: one group, in the order shown
         edited.groups = [edited.groups[0].model_copy(update={"items": [i for g in edited.groups for i in g.items]})]
     problems = plan_problems(edited, analyses, check_digits=False)
+    # Ticking or unticking changes what the story is about, so the words must be rewritten around it.
+    changed = set(picks) != {(i.analysis, i.finding) for g in plan.groups for i in g.items}
+    if changed:
+        st.info("You changed which findings are in the story. Update the story so the title, summary and "
+                "lead-ins fit your selection (one short AI call); then approve.")
+        if st.button("Update the story", type="primary", disabled=not picks):
+            with st.spinner("Claude is rewriting the story around your selection..."):
+                try:
+                    new, issues = revise_story(analyses, edited, picks, get_llm(), state.logger, model=analysis_model())
+                except LLMError as e:
+                    new, issues = None, [str(e)]
+            if new is None:
+                st.error("The rewritten story didn't pass the checks: " + " ".join(issues))
+            else:
+                ss.story_plan = new
+                ss.story_version = sv + 1
+                st.rerun()
     if problems:
         st.error(" ".join(problems))
-    if st.button("Approve the storyline and build", type="primary", disabled=bool(problems)):
+    if st.button("Approve the storyline and build", type="primary" if not changed else "secondary",
+                 disabled=bool(problems) or changed):
         from reports.combined import build_story
         with st.spinner("Building the combined report and deck..."):
             state.combined_paths = build_story(state, analyses, edited)

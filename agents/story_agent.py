@@ -74,3 +74,30 @@ def propose_story(analyses: list, llm, logger=None, model: str | None = None) ->
     if logger is not None:
         logger.log("story_proposed", plan=plan.model_dump(), problems=problems)
     return (None if problems else plan), problems
+
+
+def revise_story(analyses: list, plan: StoryPlan, picks: list[tuple[int, int]], llm, logger=None,
+                 model: str | None = None) -> tuple[StoryPlan | None, list[str]]:
+    """
+    'Update the story': the reviewer changed which findings are in. Claude keeps exactly those findings and
+    rewrites the order, roles, title, summary and links around them. Checked like a new plan, plus: the
+    story must use exactly the reviewer's picks.
+    """
+    chosen = "\n".join(f"- Analysis {a}, finding {f}" for a, f in picks)
+    prompt = (brief(analyses) + f"\n\nThe reviewer fixed the selection. Use exactly these findings:\n{chosen}\n\n"
+              f"Your previous plan, for reference:\n{plan.model_dump_json()}")
+    extra = {"model": model} if model else {}
+    problems: list[str] = []
+    for attempt in range(2):
+        ask = prompt if not problems else prompt + "\n\nFix these problems:\n- " + "\n- ".join(problems)
+        new = llm.ask(stage="story", system=load_prompt("story"), prompt=ask, output_schema=StoryPlan, **extra)
+        problems = plan_problems(new, analyses)
+        used = {(i.analysis, i.finding) for g in new.groups for i in g.items}
+        if used != set(picks):
+            problems.append("The story must use exactly the reviewer's findings: "
+                            + ", ".join(f"Analysis {a} finding {f}" for a, f in sorted(set(picks) ^ used)) + " differ.")
+        if not problems:
+            break
+    if logger is not None:
+        logger.log("story_revised", picks=[list(p) for p in picks], problems=problems)
+    return (None if problems else new), problems
