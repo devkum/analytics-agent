@@ -34,8 +34,8 @@ def format_value(value, unit: str = "") -> str:
         return str(value)
     if unit in ("percent", "%", "pct"):
         return f"{value:,.1f}%"
-    if unit in ("pts", "points"):   # Day 6: a contribution in percentage points
-        return f"{value:.1f} pts"
+    if unit in ("pts", "points"):   # Day 6: an effect on the total, in % of the starting total
+        return f"{value:.1f}%"
     return compact(float(value))
 
 
@@ -88,5 +88,9 @@ def format_period(text, grain: str = "") -> str:
 
 
 def format_pts(value) -> str:
-    """A contribution in percentage points, with its sign: -10.0 -> '-10.0 pts', 3.25 -> '+3.2 pts'."""
+    """
+    An effect on the total, in % of the starting total, with its sign: -10.0 -> '-10.0%'.
+    (Inside the code this is "contribution_pts", percentage points; people read it as
+    "Pune's effect on total revenue: -9.9%", which is the same number without the jargon.)
+    """
     return format_change(value, "pts")

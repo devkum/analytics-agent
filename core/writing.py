@@ -7,8 +7,10 @@ wrote it, not a chatbot:
 
   - no first person ("I could not run...", "we found", "my analysis")
   - no "% of the change" for a segment's part of a change (it goes past 100%
-    when segments move in opposite directions; points of the starting total
-    are used instead)
+    when segments move in opposite directions). Say "of the revenue lost, 95%
+    came from Pune" (share of losses) or "Pune cut revenue by 9.9%" (effect on
+    the total) instead
+  - no "pts" shorthand, and no double negatives ("fell -6.4%")
   - none of the filler phrases that make text sound machine-written
 
 style_problems() returns one plain sentence per problem. The analytics agent
@@ -26,6 +28,8 @@ SHARE_OF_CHANGE = re.compile(r"\d[\d.,]*\s?%\s+of\s+the\s+(?:net\s+|total\s+|ove
                              r"increase|rise|growth|movement)", re.IGNORECASE)
 SHARE_PLACEHOLDER = re.compile(r"\{n\d+\}\s+of\s+the\s+(?:net\s+|total\s+|overall\s+)?(?:change|drop|decline|fall|"
                                r"increase|rise|growth|movement)", re.IGNORECASE)
+JARGON = re.compile(r"(\{n\d+\}|\d)\s*pts\b", re.IGNORECASE)
+DOUBLE_NEGATIVE = re.compile(r"\b(fell|dropped|declined|decreased|lost|down)\s+(by\s+)?-", re.IGNORECASE)
 FILLER = ["it is worth noting", "it's worth noting", "it is important to note", "it's important to note",
           "notably", "interestingly", "in conclusion", "delve", "overall,", "as an ai", "tool call", "tool result"]
 
@@ -40,8 +44,14 @@ def style_problems(text: str) -> list[str]:
                         f"like a report, and put anything that could not be checked in a short data note.")
     for pattern in (SHARE_OF_CHANGE, SHARE_PLACEHOLDER):
         for m in pattern.finditer(text):
-            problems.append(f"'{m.group(0)}' gives a part of the change as a % of the change. Use points of the "
-                            f"starting total instead (e.g. 'took 9.9 pts off').")
+            problems.append(f"'{m.group(0)}' gives a part of the change as a % of the net change, which can pass "
+                            f"100%. Say 'Of the revenue lost, 95% came from Pune' (share_of_losses_pct) or "
+                            f"'Pune cut revenue by 9.9%' (contribution_pts, the effect on the total).")
+    for m in JARGON.finditer(text):
+        problems.append(f"'{m.group(0)}' is jargon. Write a segment's effect on the total as a plain %, e.g. "
+                        f"'Pune cut revenue by 9.9%' (for a change in a rate, write 'percentage points' in full).")
+    for m in DOUBLE_NEGATIVE.finditer(text):
+        problems.append(f"'{m.group(0)}' is a double negative. Drop the minus sign after a word like 'fell'.")
     lowered = text.lower()
     for phrase in FILLER:
         if phrase in lowered:

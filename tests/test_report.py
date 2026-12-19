@@ -23,7 +23,8 @@ NUMBERS = [ReportNumber("n1", 97412345.0, "revenue, 2026-10", "97.4M", "KPI card
 
 
 def test_fill_and_check():
-    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell -6.3% from 97.4M."
+    assert fill("Revenue fell {n2} from {n1}.", NUMBERS) == "Revenue fell 6.3% from 97.4M."   # Day 6: no double negative
+    assert fill("A change of {n2}.", NUMBERS) == "A change of -6.3%."
     assert check_text("Revenue fell {n2} in November 2026.", NUMBERS) == []  # years are not measurements
     assert check_text("Partner DP03 slowed down.", NUMBERS) == []             # ids with digits are fine
     problems = check_text("Revenue fell 6.3% and {n7} orders.", NUMBERS)
@@ -66,7 +67,7 @@ def submit(messages):
         "answer": "Revenue fell, mostly in one city.", "caveats": ["Synthetic data."],
         "not_established": ["Why the city fell."], "next_questions": ["Check delivery partners."],
         "findings": [
-            {"headline": f"Revenue fell by {t1['summary']['pct_change']}%.", "detail": "", "confidence": "established",
+            {"headline": f"Revenue changed by {t1['summary']['pct_change']}%.", "detail": "", "confidence": "established",
              "numbers": [{"value": t1["summary"]["pct_change"], "label": "revenue change %", "evidence": "t1"}]},
             {"headline": f"{worst['segment']} lost the most revenue.", "detail": "", "confidence": "established",
              "numbers": [{"value": worst["change"], "label": f"{worst['segment']} revenue change", "evidence": "t2"}]},
@@ -177,6 +178,8 @@ def test_powerpoint_export(state):
     worst = min(state.analysis.results_by_id["t2"].rows, key=lambda r: r["change"])
     assert worst["change"] in list(charts_on[0].chart.plots[0].series[0].values)
     tables = [sh for s in deck.slides for sh in s.shapes if sh.has_table]
-    assert tables and tables[0].table.cell(0, 0).text == "Metric"         # supporting tables in the appendix
+    assert any(t.table.cell(0, 0).text == "Metric" for t in tables)       # supporting tables in the appendix
+    # Day 6: a finding that splits the change by city gets a "where the losses / gains came from" slide
+    assert any("Where the losses came from" in t and "Where the gains came from" in t for t in titles)
     # every page but the navy title and divider slides carries a page number in the footer
     assert " 2 " in texts(deck.slides[1])

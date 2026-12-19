@@ -546,6 +546,40 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
          colour=NAVY if f.confidence == "established" else ACCENT if f.confidence == "likely" else MUTED)
 
 
+def split_slide(deck: Deck, state, n: int) -> None:
+    """
+    Day 6 (Devansh's rule): after a finding that splits a change by segment, one slide that answers
+    the two questions every reader asks next, side by side:
+      "Where the losses came from"  |  "Where the gains came from"
+    The action title is written by code from the bigger side, e.g. "95% of the revenue lost came from Pune".
+    """
+    run = state.analysis
+    f = run.result.findings[n - 1]
+    tables = [t for t in finding_tables(f, run.results_by_id, state.context) if t.kind]
+    if not tables:
+        return
+    result = run.results_by_id[tables[0].sources[0]]
+    fell = (result.summary.get("total_change") or 0) < 0
+    lead = next((t for t in tables if t.kind == ("losses" if fell else "gains")), tables[0])
+    metric = humanize(result.args["metric"]).lower()
+    top_seg, top_share = lead.rows[0][0], lead.rows[0][2]
+    word = "lost" if lead.kind == "losses" else "gained"
+    title = (f"All of the {metric} {word} came from {top_seg}" if top_share == "100%"
+             else f"{top_share} of the {metric} {word} came from {top_seg}")
+    slide = deck.content(title, source=f"Source: Analytics Agent, run {state.run_id}. Shares traced by code to "
+                                       f"tool result {tables[0].sources[0]}.")
+    ordered = sorted(tables, key=lambda t: t.kind != lead.kind)
+    half = (CONTENT_W - Inches(0.5)) / 2
+    for i, t in enumerate(ordered):
+        x = MARGIN + i * (half + Inches(0.5))
+        add_text(slide, t.title, x, BODY_TOP - Inches(0.1), half, Inches(0.35), size=14, bold=True,
+                 color=NAVY if t is lead else MUTED)
+        add_table(slide, t, x, BODY_TOP + Inches(0.4), half, size=12)
+        rows = len(t.rows) + 1
+        add_text(slide, t.note, x, BODY_TOP + Inches(0.5) + Inches(0.34) * rows, half, Inches(0.6), size=10,
+                 color=MUTED)
+
+
 def next_steps_slide(deck: Deck, state, recommendations: list[str], keep: list[int]) -> None:
     result = state.analysis.result
     checks = [result.findings[n - 1].next_check for n in keep if result.findings[n - 1].next_check]
@@ -573,7 +607,8 @@ def appendix(deck: Deck, state, keep: list[int]) -> None:
     run = state.analysis
     deck.divider("Appendix", "Supporting tables, data notes and how the numbers were produced")
     # Supporting tables: up to two per slide, each under its own small title.
-    tables = [(n, t) for n in keep for t in finding_tables(run.result.findings[n - 1], run.results_by_id, state.context)]
+    tables = [(n, t) for n in keep for t in finding_tables(run.result.findings[n - 1], run.results_by_id, state.context)
+              if not t.kind]   # the losses and gains tables have their own slide
     for i in range(0, len(tables), 2):
         slide = deck.content("Supporting tables")
         y = BODY_TOP
@@ -619,6 +654,7 @@ def build_slides(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
     summary_slide(deck, state, title, takeaways, fill(draft.executive_summary, numbers))
     for n in keep:
         finding_slide(deck, state, n, charts.get(n))
+        split_slide(deck, state, n)
     next_steps_slide(deck, state, [fill(r, numbers) for r in draft.recommendations], keep)
     appendix(deck, state, keep)
     path = path or state.logger.path.parent / "report.pptx"

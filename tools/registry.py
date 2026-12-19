@@ -106,7 +106,9 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          generic.compare_periods),
     Tool("breakdown_by", "Splits a metric's change between two periods by one dimension. Each segment gets its "
          "contribution in percentage points of the starting total (contributions add up to the total % change); "
-         "the summary gives the total and the % change without the biggest mover. Add count_metric to split each "
+         "each falling segment gets its share of all losses (share_of_losses_pct, adds to 100%) and each growing "
+         "segment its share of all gains; the summary gives the total, gross losses and gains, how much the gains "
+         "made back, and the % change without the biggest mover. Add count_metric to split each "
          "segment's change into volume and value. Use it to find which segments drove a change.",
          BreakdownArgs, generic.breakdown_by),
     Tool("decompose_metric", "Splits the change in a total into a count effect and an average effect "
