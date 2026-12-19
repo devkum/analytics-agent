@@ -1270,15 +1270,19 @@ def analyses_panel() -> None:
                 c2.download_button("Deck (.pptx)", data=a.slides_path.read_bytes(), key=f"sa_{a.number}",
                                    file_name=f"report_{state.run_id}_analysis_{a.number}.pptx", mime=PPTX_MIME)
 
-    with st.expander("Build a combined report from findings in several analyses"):
-        st.caption("Pick findings from any analysis. The combined report and deck use them exactly as approved, "
-                   "with their charts, tables and summaries. No new AI text, so no cost and nothing new to check.")
-        options = {f"Analysis {a.number}, finding {n}: {f.headline}": (a.number, n)
-                   for a in analyses for n, f in enumerate(a.analysis.result.findings, start=1)}
-        picked = st.multiselect("Findings, in the order they should appear", list(options), key="combined_picks")
-        if st.button("Build the combined report", disabled=not picked):
-            from reports.combined import build_combined
-            state.combined_paths = build_combined(state, analyses, [options[p] for p in picked])
+    with st.expander("Build a combined report from several analyses", expanded=bool(ss.get("story_plan"))):
+        story_tab, manual_tab = st.tabs(["Let Claude build the story", "I'll pick the order"])
+        with story_tab:
+            story_builder(analyses)
+        with manual_tab:
+            st.caption("Pick findings from any analysis. The combined report and deck use them exactly as approved, "
+                       "with their charts, tables and summaries. No new AI text, so no cost and nothing new to check.")
+            options = {f"Analysis {a.number}, finding {n}: {f.headline}": (a.number, n)
+                       for a in analyses for n, f in enumerate(a.analysis.result.findings, start=1)}
+            picked = st.multiselect("Findings, in the order they should appear", list(options), key="combined_picks")
+            if st.button("Build the combined report", disabled=not picked):
+                from reports.combined import build_combined
+                state.combined_paths = build_combined(state, analyses, [options[p] for p in picked])
         if state.combined_paths and all(p.exists() for p in state.combined_paths):
             html, pptx = state.combined_paths
             k1, k2, _ = st.columns([1, 1, 2])
@@ -1286,6 +1290,90 @@ def analyses_panel() -> None:
                                file_name=f"combined_report_{state.run_id}.html")
             k2.download_button("Combined deck (.pptx)", data=pptx.read_bytes(), mime=PPTX_MIME,
                                file_name=f"combined_report_{state.run_id}.pptx")
+
+
+def story_builder(analyses: list) -> None:
+    """
+    Day 6, story mode. Claude proposes the storyline (main question, order, roles, what to leave out);
+    you review and adjust it here; only then is the combined report built. Like the other checkpoints:
+    the AI proposes, you decide.
+    """
+    from agents.story_agent import plan_problems, propose_story
+    from schemas.story import ROLES, DroppedFinding, StoryItem, StoryPlan
+
+    state = ss.state
+    st.caption("Claude reads every analysis and proposes one storyline: the main problem first, then the "
+               "follow-ups that explain it. Findings that add nothing are left out (listed under \"Also checked\" "
+               "in the data notes). Unrelated analyses become separate tabs. You review it before anything is built. "
+               "One AI call, about a cent with Haiku. Numbers stay exactly as approved.")
+    if st.button("Propose a storyline", type="primary" if not ss.get("story_plan") else "secondary"):
+        with st.spinner("Claude is arranging the findings into a story..."):
+            try:
+                plan, problems = propose_story(analyses, get_llm(), state.logger, model=analysis_model())
+            except LLMError as e:
+                plan, problems = None, [str(e)]
+        ss.story_plan, ss.story_problems = plan, problems
+        ss.story_version = ss.get("story_version", 0) + 1
+    plan: StoryPlan | None = ss.get("story_plan")
+    if plan is None:
+        if ss.get("story_problems"):
+            st.warning("Claude's storyline didn't pass the checks, so nothing was built. Use \"I'll pick the order\" "
+                       "instead, or try again. Problems: " + " ".join(ss.story_problems))
+        return
+
+    sv = ss.get("story_version", 0)
+    by_number = {a.number: a for a in analyses}
+    headline = lambda a, f: by_number[a].analysis.result.findings[f - 1].headline
+    verdict = ("one story: a main question and its follow-ups" if plan.relationship == "one_story" else
+               "separate topics: an Overview tab plus one tab per topic")
+    st.markdown(f"**Claude's verdict:** {verdict}. Main question: Analysis {plan.main_analysis}.")
+    relationship = st.radio("Layout", ["one_story", "separate_topics"], horizontal=True, key=f"st_rel_{sv}",
+                            index=0 if plan.relationship == "one_story" else 1,
+                            format_func=lambda r: "One story" if r == "one_story" else "Separate topics (tabs)")
+    title = st.text_input("Title", plan.title, key=f"st_title_{sv}")
+    summary = st.text_area("Summary", plan.summary, key=f"st_sum_{sv}", height=fit_height(plan.summary))
+
+    st.markdown("**The storyline.** Untick a finding to leave it out; change the numbers to reorder.")
+    groups, dropped = [], []
+    for g_i, g in enumerate(plan.groups):
+        if relationship == "separate_topics" or len(plan.groups) > 1:
+            st.markdown(f"_{g.topic}_: {g.question}")
+        rows = []
+        for i_i, item in enumerate(g.items):
+            c0, c1, c2 = st.columns([1, 6, 2])
+            pos = c0.number_input("Order", 1, 99, i_i + 1, key=f"st_pos_{sv}_{g_i}_{i_i}", label_visibility="collapsed")
+            keep = c1.checkbox(f"Analysis {item.analysis}, finding {item.finding}: {headline(item.analysis, item.finding)}",
+                               value=True, key=f"st_keep_{sv}_{g_i}_{i_i}")
+            c2.caption(ROLES[item.role])
+            if item.link:
+                c1.caption(f"Lead-in: {item.link}")
+            if keep:
+                rows.append((pos, i_i, item))
+            else:
+                dropped.append(DroppedFinding(analysis=item.analysis, finding=item.finding, reason="the reviewer left it out"))
+        groups.append(g.model_copy(update={"items": [it for _, _, it in sorted(rows, key=lambda r: (r[0], r[1]))]}))
+    if plan.dropped:
+        st.markdown("**Left out, and why.** Tick one to put it back at the end of the story.")
+    for d_i, d in enumerate(plan.dropped):
+        if st.checkbox(f"Analysis {d.analysis}, finding {d.finding}: {headline(d.analysis, d.finding)}",
+                       key=f"st_back_{sv}_{d_i}", help=d.reason):
+            groups[-1].items.append(StoryItem(analysis=d.analysis, finding=d.finding, role="follow_up"))
+        else:
+            st.caption(f"Why: {d.reason}")
+            dropped.append(d)
+    edited = plan.model_copy(update={"relationship": relationship, "title": title.strip() or plan.title,
+                                     "summary": summary.strip() or plan.summary,
+                                     "groups": [g for g in groups if g.items] or groups, "dropped": dropped})
+    if relationship == "one_story" and len(edited.groups) > 1:   # one story: one group, in the order shown
+        edited.groups = [edited.groups[0].model_copy(update={"items": [i for g in edited.groups for i in g.items]})]
+    problems = plan_problems(edited, analyses, check_digits=False)
+    if problems:
+        st.error(" ".join(problems))
+    if st.button("Approve the storyline and build", disabled=bool(problems)):
+        from reports.combined import build_story
+        with st.spinner("Building the combined report and deck..."):
+            state.combined_paths = build_story(state, analyses, edited)
+        st.success("Built. Download it below.")
 
 
 def stage_report() -> None:

@@ -12,6 +12,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import config
+import orchestrator
 from data.generate_ecommerce import generate
 from tests.fakes import FakeLLM, text, tool
 from tests.test_pipeline import CLEANING, ECOMMERCE_CONTEXT
@@ -191,6 +192,25 @@ def test_report_checkpoint(app):
     assert state.report_path is not None and state.report_path.exists()
     assert "about 5 million" in state.report_path.read_text(encoding="utf-8")
     assert any(b.label == "Download the report (HTML)" for b in at.get("download_button"))
+
+    # Day 6 story mode: with two analyses, Claude proposes a storyline, you review it, then it is built.
+    saved = orchestrator.current_as_saved(state)
+    state.analyses, state.analysis_number = [saved], 2   # pretend this was analysis 1 and a follow-up ran
+    n = len(state.analysis.result.findings)
+    at.session_state["test_llm"].answers.append({
+        "relationship": "one_story", "main_analysis": 1, "title": "Pune drove the decline",
+        "summary": "Revenue fell because of Pune.",
+        "groups": [{"topic": "Revenue", "question": "Why did revenue fall?", "items": [
+            {"analysis": 1, "finding": 1, "role": "overall"},
+            {"analysis": 2, "finding": 1, "role": "follow_up", "link": "The follow-up looked closer."}]}],
+        "dropped": [{"analysis": a, "finding": f, "reason": "Repeats a stronger finding."}
+                    for a in (1, 2) for f in range(2, n + 1)]})
+    at.run()
+    click(at, "Propose a storyline")
+    assert any("Claude's verdict" in m.value for m in at.markdown)
+    click(at, "Approve the storyline and build")
+    html, pptx = state.combined_paths
+    assert html.exists() and pptx.exists() and "Pune drove the decline" in html.read_text(encoding="utf-8")
 
 
 def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
