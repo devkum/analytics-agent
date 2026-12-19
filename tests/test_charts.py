@@ -1,5 +1,5 @@
 """
-Tests for the charts, the KPI cards and number formatting (Day 4). No AI involved.
+Tests for the charts, the KPI cards and number formatting. No AI involved.
 
 The tiny database (tests/conftest.py) has known answers: revenue 1000 in
 October and 1500 in November; Pune -200, Delhi +700.
@@ -47,7 +47,7 @@ def test_default_charts_fit_each_tool(tiny_db, tiny_context):
     results = results_for(tiny_db, tiny_context)
     kinds = {cid: default_spec(1, cid, r).chart_type for cid, r in results.items()}
     assert kinds == {"t1": "bar", "t2": "waterfall", "t3": "waterfall", "t4": "line", "t5": "table"}
-    # Day 6: the kind of question decides how a breakdown is shown
+    # The kind of question decides how a breakdown is shown
     assert default_spec(1, "t2", results["t2"], "comparison").chart_type == "bar"
     for cid, r in results.items():
         spec = default_spec(1, cid, r)
@@ -112,7 +112,7 @@ def test_latest_complete_months(tiny_db, tiny_context):
 
 
 def test_hover_shows_formatted_numbers_in_dark_text(tiny_db, tiny_context):
-    """Day 5: the hover box had white text on white in dark mode, and raw numbers like 8686220.6."""
+    """The hover box had white text on white in dark mode, and raw numbers like 8686220.6."""
     results = results_for(tiny_db, tiny_context)
     bars = build_figure(default_spec(1, "t2", results["t2"]), results["t2"], "currency")
     assert bars.layout.hoverlabel.font.color == "#3A4558"              # text colour set, never inherited
@@ -135,7 +135,7 @@ def test_tables_show_formatted_numbers(tiny_db, tiny_context):
 
 
 def test_chart_size_fits_the_number_of_bars(tiny_db, tiny_context):
-    """Day 6: a two-bar comparison is a small chart with slim bars; lines use the full width."""
+    """A two-bar comparison is a small chart with slim bars; lines use the full width."""
     from dashboard.charts import bar_gap, figure_size
     results = results_for(tiny_db, tiny_context)
     two = build_figure(default_spec(1, "t1", results["t1"]), results["t1"], "currency")

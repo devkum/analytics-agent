@@ -1,5 +1,5 @@
 """
-Tests for the dashboard export (Day 5). No AI involved.
+Tests for the dashboard export. No AI involved.
 
 The tiny data: delivered revenue Oct 1000 (Pune 300, Delhi 700), Nov 1500
 (Pune 100, Delhi 1400); average order value Oct 250, Nov 300.
@@ -61,7 +61,7 @@ def test_dashboard_file_is_self_contained(tiny_db, tiny_context, tmp_path):
 
 
 def test_dashboard_has_a_tab_per_subject_area_and_a_quality_tab(tmp_path):
-    """Day 6: the SaaS demo has three tables with metrics over time, so three tabs, plus Overview and Data quality."""
+    """The SaaS demo has three tables with metrics over time, so three tabs, plus Overview and Data quality."""
     from data.generate_saas import generate
     from core import ingestion
     from tests.saas_context import SAAS_CONTEXT

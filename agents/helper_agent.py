@@ -1,5 +1,5 @@
 """
-agents/helper_agent.py: the "Ask Claude" box at each checkpoint (Day 5).
+agents/helper_agent.py: the "Ask Claude" box at each checkpoint.
 
 A read-only helper for clarifying questions while you review: "Is my metric
 additive?", "Why would excluding these rows change revenue?". It answers on

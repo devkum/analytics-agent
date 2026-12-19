@@ -2,8 +2,8 @@
 reports/slides.py: Export to PowerPoint, as a clean business deck. No AI here.
 
 Turning an analysis into a deck is the last step every analyst does by hand.
-This file does it from the same approved pieces as the HTML report. Day 6
-rebuilt it to follow how consulting and finance teams lay out a deck:
+This file does it from the same approved pieces as the HTML report. It
+follows how consulting and finance teams lay out a deck:
 
   1  title           the approved report title (the main conclusion) on navy
   2  executive summary  the title again as the message, the three key takeaways,
@@ -17,7 +17,7 @@ rebuilt it to follow how consulting and finance teams lay out a deck:
   .  appendix        the supporting tables, then data notes and how the numbers
                      were produced
 
-Design rules (styled after Devansh's case-study deck: warm paper background, deep navy, one orange):
+Design rules (styled after the author's own case-study deck: warm paper background, deep navy, one orange):
   - a muted palette: navy for totals and titles, slate grey for context, and one
     highlight colour (ACCENT) for the thing that matters, e.g. the biggest driver
   - bridges (waterfalls) for "how did we get from A to B", sorted bars for
@@ -64,7 +64,7 @@ def rgb(hex_colour: str) -> RGBColor:
     return RGBColor.from_string(hex_colour.lstrip("#").upper())
 
 
-# Palette taken from Devansh's case-study deck: warm paper background, deep navy ink and panels, one orange.
+# Palette taken from the author's own case-study deck: warm paper background, deep navy ink and panels, one orange.
 NAVY = rgb("14213D")      # titles, totals, the main series
 DARK = rgb("0E1A2B")      # dark slides and dark call-out cards
 ACCENT = rgb("F08A24")    # the one highlight colour for fills: the biggest driver, key numbers on dark
@@ -74,7 +74,7 @@ TEXT, MUTED = rgb("3A4558"), rgb("6A7179")
 LINE, PANEL, WHITE, PAPER = rgb("E2E0D8"), rgb("FFFFFF"), rgb("FFFFFF"), rgb("F6F5F0")
 HEADER_BAND = rgb("EFEDE6")
 ICE = rgb("B6BABD")       # quiet text on dark
-# Fonts (Devansh's pick): Space Grotesk for titles and big numbers, Inter for everything else. Both are free
+# Fonts: Space Grotesk for titles and big numbers, Inter for everything else. Both are free
 # Google Fonts; they are also written into the deck's theme, so text you add in PowerPoint uses them too.
 HEAD_FONT, FONT = "Space Grotesk", "Inter"
 # One type scale for the whole deck, so the same kind of text is the same size on every slide.
@@ -766,7 +766,7 @@ def lead_line(slide, text: str) -> Emu:
 
 def short(text: str, sentences: int = 2, max_words: int = 35) -> str:
     """
-    Slide text is short (Devansh's review): the first sentences, up to about 35 words. The report keeps
+    Slide text is short: the first sentences, up to about 35 words. The report keeps
     the full text, and the full text also goes in the slide's speaker notes.
     """
     parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
@@ -897,7 +897,7 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
 
 def split_slide(deck: Deck, state, n: int) -> None:
     """
-    Day 6 (Devansh's rule): after a finding that splits a change by segment, one slide that answers
+    After a finding that splits a change by segment, one slide that answers
     the two questions every reader asks next, side by side:
       "Where the losses came from"  |  "Where the gains came from"
     The action title is written by code from the bigger side, e.g. "95% of the revenue lost came from Pune".

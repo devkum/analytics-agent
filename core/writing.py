@@ -1,5 +1,5 @@
 """
-core/writing.py: a style check on the words Claude writes (Day 6). No AI here.
+core/writing.py: a style check on the words Claude writes. No AI here.
 
 Code already checks every number (core/provenance.py). This file checks the
 writing against the house style that makes a report read like an analyst

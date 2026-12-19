@@ -2,7 +2,7 @@
 dashboard/export.py: the interactive dashboard file. No AI here, so it costs nothing.
 
 One self-contained HTML file, like the report, for exploring the clean data.
-Day 6: it has tabs, like the pages of a Power BI report, made from the data:
+It has tabs, like the pages of a Power BI report, made from the data:
 
   Overview        the headline KPIs and trends of every subject area
   one tab per     each main table with a time column and metrics on it
@@ -116,7 +116,7 @@ def run(con, sql: str) -> list[tuple]:
 
 
 def fact_tables(context: DatasetContext) -> list[str]:
-    """Day 6: every table with a time column and at least one metric, most metrics first: one tab each."""
+    """Every table with a time column and at least one metric, most metrics first: one tab each."""
     timed = {t.table for t in context.tables if t.time_column}
     counts: dict[str, int] = {}
     for m in context.metrics:
@@ -205,7 +205,7 @@ def build_cube(context: DatasetContext, db_path: Path | None = None, table: str 
 
 
 def quality_summary(state) -> dict | None:
-    """Day 6: the Data quality tab: score before and after, each issue and what was done about it."""
+    """The Data quality tab: score before and after, each issue and what was done about it."""
     before, after = getattr(state, "dq_report", None), getattr(state, "after_report", None)
     if before is None:
         return None

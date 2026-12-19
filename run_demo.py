@@ -1,37 +1,35 @@
 """
-run_day4.py: the whole pipeline end to end, approving every checkpoint
-automatically, and writing the HTML report.
+run_demo.py: the whole pipeline from the terminal, approving every checkpoint
+automatically. Use the web app (streamlit run app.py) to review and edit at the
+checkpoints instead.
 
-    python run_day4.py                      # Haiku (cheap), the demo question
-    python run_day4.py --model sonnet       # better reasoning, about 20x the cost
-    python run_day4.py --question "Which acquisition channel brings the highest-value customers?"
-    python run_day4.py --demo saas          # Day 6: the SaaS demo (asks why MRR fell in November)
+    python run_demo.py                      # e-commerce demo, Haiku (cheap), the demo question
+    python run_demo.py --demo saas          # the SaaS demo (asks why MRR fell in November)
+    python run_demo.py --model sonnet       # better reasoning, about 20x the cost
+    python run_demo.py --question "Which acquisition channel brings the highest-value customers?"
+    python run_demo.py --data path/to/csvs  # your own CSV folder (pair it with --question)
+    python run_demo.py --quality-only       # free: load, profile and the data quality report, no AI
 
-It does everything run_day3.py does, then:
-  7. works out the KPI cards and asks Claude to pick a chart per finding
-  8. asks Claude to draft the report's words (with {n1} placeholders)
-  -- checkpoint 4, auto-approved: every finding kept, Claude's charts used
-  9. builds runs/<run_id>/report_1.html: open it in a browser, Ctrl+P saves a PDF
+Steps:
+  1-5. load and profile the CSVs, semantic layer, quality checks, cleaning, analysis plan
+  6.   the analytics agent calls tools and hands in findings (if it runs out of
+       tool calls with items unanswered, it continues once, like Continue in the app)
+  7.   KPI cards, and Claude picks a chart per finding
+  8.   Claude drafts the report's words with {n1} placeholders that code fills in
+  Output in runs/<run_id>/: report_1.html (Ctrl+P saves a PDF), report_1.pptx,
+  dashboard.html (filters, no AI) and log.jsonl.
 
-Day 5 additions: if the agent runs out of tool calls with items unanswered, it
-continues once automatically (like clicking Continue in the app); the report
-also comes as runs/<run_id>/report_1.pptx; and runs/<run_id>/dashboard.html is
-the interactive dashboard (code only, free).
-
-Day 6: --demo saas runs the second demo dataset, and the deck is the new
-business-style PowerPoint (title, executive summary, a slide per finding,
-next steps, appendix).
-
-Use the web app (streamlit run app.py) to review and edit at the checkpoints.
-Needs an API key in .env. Two more Haiku calls than Day 3: well under a cent.
+Needs an API key in .env (except --quality-only). A Haiku run costs a few cents.
 """
 
 import argparse
 import json
+from pathlib import Path
 
 import config
 import orchestrator
 from agents.report_agent import fill
+from core import database, dq_checks
 from core.formatting import format_value
 from core.llm import LLM, LLMError
 
@@ -45,15 +43,39 @@ def heading(text: str) -> None:
     print("\n" + "=" * 78 + f"\n{text}\n" + "=" * 78)
 
 
+def quality_report(folder: Path) -> None:
+    """The free part: load, profile and run the fixed quality checks. No Claude calls."""
+    heading("LOAD AND PROFILE")
+    state = orchestrator.start_run(folder)
+    for p in state.profiles:
+        print(f"  {p.table_name:<24} {p.row_count:>10,} rows  {len(p.columns):>3} columns")
+    heading("DATA QUALITY REPORT")
+    with database.get_reader(state.db_path) as con:
+        report = dq_checks.run_all_checks(con, state.profiles, logger=state.logger)
+    order = {"high": 0, "medium": 1, "low": 2}
+    for i in sorted(report.issues, key=lambda i: (order[i.severity], -i.rows_affected)):
+        print(f"  [{i.severity}] {i.description}")
+    print(f"\nChecks run: {len(report.checks_run)}   Issues found: {len(report.issues)}")
+    print(f"Quality score: {report.quality_score} / 100")
+    print(f"Run log: {state.logger.path.relative_to(config.PROJECT_ROOT)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the whole pipeline and write the HTML report.")
     parser.add_argument("--model", choices=MODELS, default="haiku")
     parser.add_argument("--question", default=None, help="Defaults to the demo's own question")
     parser.add_argument("--demo", choices=["ecommerce", "saas"], default="ecommerce")
+    parser.add_argument("--data", default=None, help="A folder of your own CSVs instead of a demo")
     parser.add_argument("--budget", type=float, default=config.RUN_BUDGET_USD, help="US dollars for the whole run")
+    parser.add_argument("--quality-only", action="store_true", help="Load, profile and check quality only (no AI, free)")
     args = parser.parse_args()
     model = MODELS[args.model]
-    if args.demo == "saas":
+    if args.data:
+        folder = Path(args.data)
+        if not list(folder.glob("*.csv")):
+            print(f"No CSV files in {folder}.")
+            return
+    elif args.demo == "saas":
         from data.generate_saas import generate as generate_saas
         folder = config.SAAS_DATA_DIR
         if not list(folder.glob("*.csv")):
@@ -63,6 +85,9 @@ def main() -> None:
         if not list(folder.glob("*.csv")):
             from data.generate_ecommerce import generate
             generate(folder)
+    if args.quality_only:
+        quality_report(folder)
+        return
     args.question = args.question or (SAAS_QUESTION if args.demo == "saas" else QUESTION)
 
     heading("1-5. LOAD, SEMANTIC LAYER, QUALITY, CLEANING, PLAN (all auto-approved)")

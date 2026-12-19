@@ -1,5 +1,5 @@
 """
-schemas/story.py: the storyline Claude proposes for a combined report (Day 6, story mode).
+schemas/story.py: the storyline Claude proposes for a combined report (story mode).
 
 Claude reads every analysis in the run and proposes how they fit together: which
 question is the main problem, which findings tell the story and in what order, and

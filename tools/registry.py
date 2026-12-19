@@ -9,10 +9,10 @@ Each tool is registered with:
 
 run_tool() is the single door every tool call goes through: it checks the
 arguments, runs the tool on a read-only connection, catches mistakes, and
-logs the call. The agent loop (Day 3) calls run_tool() for every tool Claude
+logs the call. The agent loop calls run_tool() for every tool Claude
 asks for, and the app's "Try a tool" panel uses it too.
 
-result_for_ai() is the Day 3 cost control: it trims a result down to what
+result_for_ai() is a cost control: it trims a result down to what
 Claude needs to read before it goes into the conversation.
 """
 
@@ -94,7 +94,7 @@ class TopNArgs(BaseModel):
     filters: dict[str, str | list[str]] | None = Field(default=None, description=FILTER_HELP)
 
 
-# --- Day 7: the statistical lens -------------------------------------------------------------
+# --- The statistical lens -------------------------------------------------------------------
 
 class CheckArgs(BaseModel):
     metric: str

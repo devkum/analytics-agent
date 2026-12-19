@@ -1,7 +1,7 @@
 """
 tools/base.py: shared plumbing for the analysis tools.
 
-A "tool" is a Python function the AI will be allowed to ask for (from Day 3):
+A "tool" is a Python function the AI will be allowed to ask for:
 "compare revenue between October and November", "break that change down by
 city". The AI only picks the tool and its inputs; the tool writes the SQL
 from the approved semantic layer, runs it on a read-only connection, and
@@ -12,8 +12,8 @@ This file holds the pieces every tool needs:
   parse_period      "2026-10" -> 1 Oct 2026 up to (not including) 1 Nov 2026
   metric_base_sql   the SQL that attaches a dimension (e.g. category) to a metric's table
   run_query         SQL guard + read-only execution + tidy rows
-  Filter            (Day 6) 'only Pune': the same tools on a slice of the data
-  contribution_pts  (Day 6) a segment's change in percentage points of the starting total
+  Filter            'only Pune': the same tools on a slice of the data
+  contribution_pts  a segment's change in percentage points of the starting total
 """
 
 import math
@@ -144,7 +144,7 @@ def metric_base_sql(con, context: DatasetContext, metric: MetricDef, dimension: 
     """
     A WITH clause named "base": the metric's table, plus a column called
     "segment" holding the dimension when one is asked for, and columns f0, f1, ...
-    holding each filter's dimension (Day 6), so a tool can say "Pune only".
+    holding each filter's dimension, so a tool can say "Pune only".
 
     If a dimension lives in another table (category is in products, revenue
     in orders), it is joined in through the approved relationship. The other
@@ -166,7 +166,7 @@ def metric_base_sql(con, context: DatasetContext, metric: MetricDef, dimension: 
 
 
 # ---------------------------------------------------------------------------
-# Filters (Day 6): "only Pune", "only delivery partner DP03"
+# Filters: "only Pune", "only delivery partner DP03"
 #
 # An analyst never stops at "Pune fell". The next question is always "within
 # Pune, what fell?", which needs the same tools on a slice of the data. A filter
@@ -208,7 +208,7 @@ def filters_label(filters: list[Filter]) -> str:
 
 
 def period_filter(metric: MetricDef, time_col: str, start: date, end: date, filters: list[Filter] | None = None) -> str:
-    """WHERE conditions for one period plus the metric's own business filter (and any Day 6 filters)."""
+    """WHERE conditions for one period plus the metric's own business filter (and any segment filters)."""
     where = f"{q(time_col)} >= DATE '{start}' AND {q(time_col)} < DATE '{end}'"
     if metric.filter:
         where += f" AND ({metric.filter})"
@@ -257,7 +257,7 @@ def pct_change(a: float | None, b: float | None) -> float | None:
 
 def contribution_pts(change: float | None, total_a: float | None) -> float | None:
     """
-    Day 6: a part's change as percentage points of the STARTING total.
+    A part's change as percentage points of the STARTING total.
 
         Pune changed by -8.77M; total revenue in October was 87.7M
         -> Pune contributed -8.77 / 87.7 = -10.0 points to revenue growth.

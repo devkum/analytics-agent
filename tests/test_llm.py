@@ -97,7 +97,7 @@ def test_estimate_cost():
 
 
 # ---------------------------------------------------------------------------
-# Day 3: cost meter, budget cap, prompt caching
+# Cost meter, budget cap, prompt caching
 # ---------------------------------------------------------------------------
 
 def test_estimate_cost_prices_cache_tokens_separately():

@@ -1,5 +1,5 @@
 """
-core/stats.py: the statistics behind the "statistical lens" (Day 7). No AI, no extra libraries.
+core/stats.py: the statistics behind the "statistical lens". No AI, no extra libraries.
 
 Every function here takes plain numbers and returns plain numbers. The tools (tools/stats_tools.py)
 fetch the numbers with SQL and call these. Each one answers a question an analyst asks:

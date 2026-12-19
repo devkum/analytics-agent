@@ -1,5 +1,5 @@
 """
-Tests for the viz agent (Day 4): Claude's chart picks are used when they pass
+Tests for the viz agent: Claude's chart picks are used when they pass
 code's checks, replaced by code's default when they don't. Uses FakeLLM, so free.
 """
 

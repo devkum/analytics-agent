@@ -5,7 +5,7 @@ The KPI cards, the charts and the report all show numbers the same way, so
 they are formatted in one place:
 
     format_value(97412345.5, "currency")  -> "97.4M"
-    format_value(-6.27, "percent")        -> "-6.3%"   (one decimal, Day 5)
+    format_value(-6.27, "percent")        -> "-6.3%"   (one decimal)
     format_value(1234, "count")           -> "1,234"
 
 Formatting only rounds for display. The exact number is kept in the tool
@@ -38,7 +38,7 @@ def format_value(value, unit: str = "") -> str:
         return f"{value:,.1f}%"
     if unit == "share":   # a share of the losses or gains: whole percents, like the tables (95%)
         return "under 1%" if 0 < value < 1 else f"{value:,.0f}%"
-    if unit in ("pts", "points"):   # Day 6: an effect on the total, in % of the starting total
+    if unit in ("pts", "points"):   # An effect on the total, in % of the starting total
         return f"{value:.1f}%"
     return compact(float(value))
 
@@ -56,7 +56,7 @@ def format_change(value, unit: str = "") -> str:
 def unit_from_label(label: str) -> str:
     """Guess the unit of a finding's number from its label: '... change %' -> percent, otherwise a plain number."""
     lowered = label.lower()
-    if "pts" in lowered or "point" in lowered:   # Day 6: before %, since "percentage points" contains "percent"
+    if "pts" in lowered or "point" in lowered:   # Before %, since "percentage points" contains "percent"
         return "pts"
     if "share" in lowered:
         return "share"
@@ -64,7 +64,7 @@ def unit_from_label(label: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Day 6: periods and contributions written for people
+# Periods and contributions written for people
 # ---------------------------------------------------------------------------
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

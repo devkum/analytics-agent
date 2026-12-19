@@ -1,5 +1,5 @@
 """
-agents/metric_agent.py: define a metric in plain English (Day 5).
+agents/metric_agent.py: define a metric in plain English.
 
 Metric definitions are where business knowledge matters most, and typing SQL
 into the metrics table is not how analysts think. So at checkpoint 1 you can

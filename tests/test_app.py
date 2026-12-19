@@ -101,7 +101,7 @@ def test_click_through_every_stage(app):
     assert "Checkpoint 2" in at.title[0].value
     assert all(t.value for t in switches())
     switches()[3].set_value(False)
-    # Day 5: an action of your own for an issue: keep the rows and flag them
+    # An action of your own for an issue: keep the rows and flag them
     actions = [b for b in at.selectbox if b.label == "Action"]
     assert len(actions) == len(at.session_state["state"].dq_report.issues)
     actions[0].set_value("flag")
@@ -158,11 +158,11 @@ def test_question_plan_and_findings(app):
     assert run.model == "claude-sonnet-5-5"           # the sidebar switch reached the agent
     assert run.result.findings[0].numbers[0].value < 0  # the planted November drop
     assert any("Every number was traced" in s.value for s in at.success)
-    # Day 4: KPI cards from the semantic layer, and the chart Claude picked for finding 1
+    # KPI cards from the semantic layer, and the chart Claude picked for finding 1
     assert [m.label for m in at.metric][3:6] == ["revenue", "order_count", "avg_order_value"]
     assert at.session_state["state"].charts[1].title == "Revenue fell in November"
     assert any("Drawn by code from tool call t1" in c.value for c in at.caption)
-    # Day 5: a readable table per finding, with the audit trail folded away under "Show sources"
+    # A readable table per finding, with the audit trail folded away under "Show sources"
     assert any("<table" in m.value and "Revenue" in m.value for m in at.markdown)
     assert any(e.label == "Show sources" for e in at.expander)
     timeline = next(d for d in at.dataframe if "event" in d.value.columns).value
@@ -193,7 +193,7 @@ def test_report_checkpoint(app):
     assert "about 5 million" in state.report_path.read_text(encoding="utf-8")
     assert any(b.label == "Download the report (HTML)" for b in at.get("download_button"))
 
-    # Day 6 story mode: with two analyses, Claude proposes a storyline, you review it, then it is built.
+    # Story mode: with two analyses, Claude proposes a storyline, you review it, then it is built.
     saved = orchestrator.current_as_saved(state)
     state.analyses, state.analysis_number = [saved], 2   # pretend this was analysis 1 and a follow-up ran
     n = len(state.analysis.result.findings)
@@ -219,7 +219,7 @@ def test_report_checkpoint(app):
 
 
 def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
-    """Day 5: describe a metric, Claude defines it, code checks it, you add it to the metrics table."""
+    """Describe a metric, Claude defines it, code checks it, you add it to the metrics table."""
     raw = tmp_path / "raw"
     generate(raw)
     monkeypatch.setattr(config, "RAW_DATA_DIR", raw)
@@ -252,7 +252,7 @@ def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
 
 
 def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
-    """Day 5: view any finished step for free; a real change upstream warns, then redoes what depends on it."""
+    """View any finished step for free; a real change upstream warns, then redoes what depends on it."""
     at = app
     for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
                   "Approve all steps", "Apply the approved steps", "Continue: ask a question",
@@ -288,7 +288,7 @@ def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
 
 
 def test_open_dashboard_from_the_report_page(app):
-    """Day 6: an Open dashboard button next to the downloads builds the dashboard and opens it."""
+    """An Open dashboard button next to the downloads builds the dashboard and opens it."""
     at = app
     for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
                   "Apply the approved steps", "Continue: ask a question", "Propose an analysis plan",
@@ -301,7 +301,7 @@ def test_open_dashboard_from_the_report_page(app):
 
 
 def test_saas_demo_loads(app, tmp_path, monkeypatch):
-    """Day 6: the second demo dataset loads from the same page, through the same pipeline."""
+    """The second demo dataset loads from the same page, through the same pipeline."""
     monkeypatch.setattr(config, "SAAS_DATA_DIR", tmp_path / "saas")
     click(app, "Use the demo SaaS data")
     assert [p.table_name for p in app.session_state["state"].profiles] == [

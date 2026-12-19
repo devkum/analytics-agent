@@ -11,7 +11,7 @@ segment on the x axis, change on the y axis". This file:
                     Claude's pick fails the check, and as the choices you can
                     switch between at checkpoint 4.
   chart_rows()      the rows the chart will draw (at most MAX_BARS for bar charts)
-  bridge()          (Day 6) the bars of a bridge (waterfall): start total, each
+  bridge()          the bars of a bridge (waterfall): start total, each
                     driver, "Other", end total. Shared with the PowerPoint export.
   build_figure()    the Plotly figure, drawn from those rows only
 
@@ -19,7 +19,7 @@ Because every chart is drawn from a tool result, a chart can never show a
 number that didn't come out of a query. Analogy: Claude picks the chart type
 in Excel's "Insert chart" menu and selects the columns; it can't type into the cells.
 
-Day 6 look, the same in the app, the report and the deck (reports/slides.py):
+One look, the same in the app, the report and the deck (reports/slides.py):
   - a muted corporate palette: navy for totals and the current period, slate grey
     for context, and ONE highlight colour for the thing that matters (the biggest
     driver of a change), so the eye goes straight to it
@@ -56,7 +56,7 @@ def plotly_config(title: str = "chart", responsive: bool = True) -> dict:
             "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d"],
             "toImageButtonOptions": {"format": "png", "filename": name, "scale": 2}}
 
-# The Day 6 palette (also used by reports/slides.py). One highlight colour only.
+# The palette (also used by reports/slides.py). One highlight colour only.
 NAVY, SLATE, LIGHT, ACCENT = "#14213D", "#9AA1AC", "#C9CDD3", "#F08A24"
 ACCENT_TEXT = "#A8500A"   # orange dark enough to read as small text
 TEXT, MUTED, GRID = "#3A4558", "#6A7179", "#E2E0D8"
@@ -71,7 +71,7 @@ BRIDGE_DRIVERS = 5   # a bridge shows the 5 biggest movers and folds the rest in
 def default_spec(finding: int, call_id: str, result: ToolResult, question_type: str = "driver") -> ChartSpec | None:
     """
     The chart code would pick for this kind of result, or None if it has nothing to draw.
-    Day 6: the kind of question decides how a breakdown is shown: a bridge for
+    The kind of question decides how a breakdown is shown: a bridge for
     "why did it change", a ranking of the latest values for a comparison.
     """
     if result.error or not result.rows:
@@ -89,7 +89,7 @@ def default_spec(finding: int, call_id: str, result: ToolResult, question_type: 
         "trend": ("line", "period", ["value"], f"{m} per {result.args.get('grain')}"),
         "distribution": ("bar", "from", ["row_count"], f"Spread of {result.args.get('column')}"),
         "top_n": ("bar", "segment", ["value"], f"{result.args.get('order', 'top').title()} {dim} by {words(result.args.get('metric', ''))}"),
-        # Day 7: the statistical lens. Tests and splits read best as their own small table (see
+        # The statistical lens. Tests and splits read best as their own small table (see
         # dashboard/stats_tables.py); results with a shape get a chart.
         "expected_range": ("line", "period", ["value"], f"{m} compared with earlier periods"),
         "unusual_points": ("line", "period", ["value"], f"{m} per {result.args.get('grain')}, unusual points marked"),
@@ -140,12 +140,12 @@ def chart_rows(spec: ChartSpec, result: ToolResult) -> list[dict]:
     """The rows the chart draws. Bar charts keep the first MAX_BARS (tools already sort the biggest first)."""
     rows = result.rows
     if spec.chart_type == "bar" and len(spec.y) == 1 and spec.x == "segment" and not is_change(spec.y[0]):
-        # a ranking reads best biggest first (Day 6)
+        # a ranking reads best biggest first
         rows = sorted(rows, key=lambda r: r.get(spec.y[0]) if is_number(r.get(spec.y[0])) else float("-inf"),
                       reverse=True)
     if spec.chart_type in ("bar", "waterfall"):
         rows = rows[:MAX_BARS]
-    if spec.chart_type == "line":   # a part-covered first or last period would draw a fake collapse (Day 6)
+    if spec.chart_type == "line":   # a part-covered first or last period would draw a fake collapse
         partial = set(result.summary.get("partial_periods_left_out", []))
         rows = [r for r in rows if r.get(spec.x) not in partial]
     return rows
@@ -168,7 +168,7 @@ def unit_for(spec: ChartSpec, result: ToolResult, context: DatasetContext | None
 
 
 # ---------------------------------------------------------------------------
-# Day 6: bridges (waterfalls)
+# Bridges (waterfalls)
 # ---------------------------------------------------------------------------
 
 def bridge(spec: ChartSpec, result: ToolResult) -> list[dict]:

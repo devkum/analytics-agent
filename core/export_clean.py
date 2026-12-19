@@ -1,5 +1,5 @@
 """
-core/export_clean.py: download the cleaned data, with a cleaning log (Day 6). No AI here.
+core/export_clean.py: download the cleaned data, with a cleaning log. No AI here.
 
 After checkpoint 2 the clean tables live inside the run's DuckDB file, which
 only this app can open. This file packs them into one ZIP you can take

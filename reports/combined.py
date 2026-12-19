@@ -115,7 +115,7 @@ def build_combined(state, analyses: list, picks: list[tuple[int, int]]) -> tuple
 
 
 # ---------------------------------------------------------------------------
-# Day 6, story mode: the combined report follows the storyline Claude proposed and you approved
+# Story mode: the combined report follows the storyline Claude proposed and you approved
 # ---------------------------------------------------------------------------
 
 def story_items(plan) -> list:
