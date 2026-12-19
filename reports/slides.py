@@ -51,6 +51,7 @@ from pptx.util import Emu, Inches, Pt
 
 from agents.report_agent import ReportNumber, fill
 from core.formatting import format_change, format_period, format_value
+from core.naming import learn, words
 from dashboard.charts import bridge, bridge_range, chart_rows, is_change, is_number, series_name, unit_for
 from dashboard.tables import SummaryTable, finding_tables, formatted_rows, humanize
 from schemas.report import ChartSpec, ReportDraft
@@ -561,7 +562,7 @@ def split_slide(deck: Deck, state, n: int) -> None:
     result = run.results_by_id[tables[0].sources[0]]
     fell = (result.summary.get("total_change") or 0) < 0
     lead = next((t for t in tables if t.kind == ("losses" if fell else "gains")), tables[0])
-    metric = humanize(result.args["metric"]).lower()
+    metric = words(result.args["metric"])
     top_seg, top_share = lead.rows[0][0], lead.rows[0][2]
     word = "lost" if lead.kind == "losses" else "gained"
     title = (f"All of the {metric} {word} came from {top_seg}" if top_share == "100%"
@@ -646,6 +647,7 @@ def appendix(deck: Deck, state, keep: list[int]) -> None:
 def build_slides(state, draft: ReportDraft, numbers: list[ReportNumber], keep: list[int],
                  charts: dict[int, ChartSpec], path: Path | None = None, approved_by: str = "the reviewer") -> Path:
     """Write runs/<run_id>/report.pptx (or path) from the approved report and return where it is."""
+    learn(state.context)
     deck = Deck(state.run_id)
     run = state.analysis
     title = fill(draft.title, numbers)

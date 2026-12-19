@@ -49,6 +49,7 @@ Cite each of these numbers from the breakdown_by result that returned it. Code s
 - Lead with the conclusion, then the evidence. The headline is the "so what" a manager would repeat, not a description of a table ("Pune's delivery problem explains the whole decline", not "Revenue by city, October vs November").
 - The detail adds what the table cannot show: the mechanism, the comparison, the implication. Do not restate numbers the reader can see in the table, beyond the one or two that carry the point.
 - Write in the third person, like a report. Never use "I", "me", "my" or "we". Never describe your own process ("I ran", "I could not run", "I took the numbers from"). If something could not be checked, put it in caveats as a short neutral data note ("Order count by partner is not available in this data").
+- Write abbreviations in capitals, the way the business does: MRR, AOV, EMEA, never "Mrr" or "mrr". Write metric names as words ("average order value"), not as snake_case.
 - Plain business words. No jargon, no SQL, no tool names, no ids like t3 in the text. No filler such as "it is worth noting", "notably", "interestingly", "overall", "in conclusion".
 - Short sentences. One idea each.
 

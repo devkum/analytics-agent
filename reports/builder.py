@@ -26,6 +26,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
 from core.formatting import format_period, format_value, unit_from_label
+from core.naming import learn
 from dashboard.tables import finding_tables, humanize, tables_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from schemas.report import ChartSpec, ReportDraft
@@ -54,6 +55,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
                  charts: dict[int, ChartSpec], path: Path | None = None, approved_by: str = "you",
                  cost_usd: float | None = None) -> Path:
     """Write runs/<run_id>/report.html (or path) and return where it is."""
+    learn(state.context)
     run = state.analysis
     results = run.results_by_id
     failed = {(i.finding, str(i.value)) for i in run.provenance if i.severity == "error"}

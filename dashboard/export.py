@@ -37,6 +37,7 @@ import plotly.offline
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core import database, sql_guard
+from core.naming import label
 from schemas.context import DatasetContext, MetricDef
 from tools.base import ToolError, clean_value, join_keys, q, resolve_table
 
@@ -159,9 +160,9 @@ def build_cube(context: DatasetContext, db_path: Path | None = None) -> dict:
     return {
         "table": table,
         "months": months,
-        "dimensions": [{"name": f"{d.table}.{d.column}", "label": d.column.replace("_", " ").capitalize(),
+        "dimensions": [{"name": f"{d.table}.{d.column}", "label": label(d.column),
                         "values": dim_values[i]} for i, d in enumerate(dims)],
-        "metrics": [{"name": m.name, "label": m.name.replace("_", " ").capitalize(), "unit": m.unit,
+        "metrics": [{"name": m.name, "label": label(m.name), "unit": m.unit,
                      "kind": metric_kind(m), "description": m.description} for m in metrics],
         "measures": measure_keys,
         "rows": rows,

@@ -12,6 +12,8 @@ Formatting only rounds for display. The exact number is kept in the tool
 result and the log; the report shows which tool call each number came from.
 """
 
+from datetime import date, timedelta
+
 
 def compact(value: float) -> str:
     """Big numbers as 3 significant digits with K / M / B, small ones with thousands commas."""
@@ -65,13 +67,14 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 def format_period(text, grain: str = "") -> str:
     """
     '2026-10' -> 'Oct 2026';  '2026-10-01' -> 'Oct 2026' for a monthly grain,
-    '26 Oct 2026' for a daily one and 'w/c 26 Oct 2026' (week commencing) for a weekly one.
+    'Mon 26 Oct 2026' for a daily one, and for a weekly one the dates the week covers:
+    '5–11 Oct 2026', '26 Oct – 1 Nov 2026', '28 Dec 2026 – 3 Jan 2027'.
     Anything else (a date range, a city) comes back unchanged.
     """
     s = str(text).strip()
     if ".." in s:   # a date range: '2026-10-01..2026-10-15' -> '1 Oct 2026 to 15 Oct 2026'
         a, b = s.split("..", 1)
-        return f"{format_period(a, 'day')} to {format_period(b, 'day')}"
+        return f"{format_period(a, 'date')} to {format_period(b, 'date')}"
     parts = s[:10].split("-")
     try:
         if len(s) == 7 and len(parts) == 2:
@@ -80,11 +83,25 @@ def format_period(text, grain: str = "") -> str:
             year, month, day = (int(x) for x in parts)
             if grain == "month" or (not grain and day == 1):
                 return f"{MONTHS[month - 1]} {year}"
-            prefix = "w/c " if grain == "week" else ""
-            return f"{prefix}{day} {MONTHS[month - 1]} {year}"
+            start = date(year, month, day)
+            if grain == "week":
+                return week_range(start)
+            if grain == "day":
+                return f"{start:%a} {day} {MONTHS[month - 1]} {year}"
+            return f"{day} {MONTHS[month - 1]} {year}"
     except (ValueError, IndexError):
         pass
     return s
+
+
+def week_range(start: date) -> str:
+    """The seven days a week covers, written the way people say them: '5–11 Oct 2026'."""
+    end = start + timedelta(days=6)
+    if start.year != end.year:
+        return f"{start.day} {MONTHS[start.month - 1]} {start.year} – {end.day} {MONTHS[end.month - 1]} {end.year}"
+    if start.month != end.month:
+        return f"{start.day} {MONTHS[start.month - 1]} – {end.day} {MONTHS[end.month - 1]} {end.year}"
+    return f"{start.day}–{end.day} {MONTHS[start.month - 1]} {start.year}"
 
 
 def format_pts(value) -> str:

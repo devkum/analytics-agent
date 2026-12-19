@@ -319,3 +319,14 @@ and why. These double as interview answers.
   the percentage contribution of each to the total drop?" These are the first questions
   any manager asks, so they're built in instead of left to the agent. A pie only fits a
   losses-only or gains-only split; the deck uses tables and the waterfall.
+
+## D39. Names and periods written the way people write them
+- **Chose:** one naming helper (core/naming.py) for every label in the app, report,
+  deck, charts and dashboard: abbreviations stay in capitals (MRR, AOV, EMEA, Partner ID),
+  from a built-in list plus any word the approved semantic layer writes in capitals.
+  The style check flags "Mrr"/"mrr" in Claude's text. Weeks are written as the dates
+  they cover ("5–11 Oct 2026"), never "w/c". A trend longer than six periods gets a
+  summary table (start, peak, low, biggest move, latest) instead of a list; the chart
+  shows every period.
+- **Why:** Devansh's review: "w/c is weird and not intuitive", "MRR should be
+  consistent", and a list of near-identical weekly numbers makes the reader do the maths.

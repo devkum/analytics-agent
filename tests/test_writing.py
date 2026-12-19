@@ -19,7 +19,8 @@ def test_first_person_and_share_of_change_are_caught():
     assert "double negative" in style_problems("Revenue fell -6.4% in November.")[0]
     assert style_problems("Of the revenue lost, 95% came from Pune; growth elsewhere made back 38%.") == []
     assert "Filler" in style_problems("It is worth noting that revenue fell.")[0]
-    assert style_problems("Status and US revenue grew.") == []     # no false alarms on 'status' or 'US'
+    assert style_problems("Status and US revenue grew.") == []
+    assert "capitals (MRR)" in style_problems("Mrr fell in November.")[0]     # no false alarms on 'status' or 'US'
 
 
 def test_agent_gets_one_chance_to_fix_its_writing(tiny_db, tiny_context):

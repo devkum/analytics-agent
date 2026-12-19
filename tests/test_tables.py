@@ -78,7 +78,7 @@ def test_losses_table_adds_an_other_row():
 def test_other_results_get_a_plain_table(tiny_db, tiny_context):
     t = finding_tables(finding("t4"), results(tiny_db, tiny_context), tiny_context)[0]
     assert t.header == ["Period", "Revenue"] and t.rows == [["Oct 2026", "1,000"], ["Nov 2026", "1,500"]]
-    assert t.driver.startswith("Revenue peaked in Nov 2026 (1,500)")
+    assert t.driver == "Revenue grew 50.0% between Oct 2026 and Nov 2026. The biggest move came in Nov 2026 (+500, +50.0%)."
     assert finding_tables(finding("t9"), {}, tiny_context) == []        # nothing cited, nothing drawn
 
 
@@ -106,7 +106,11 @@ def test_breakdown_volume_value_sentence(tiny_db, tiny_context):
 def test_period_and_points_formatting():
     from core.formatting import format_period, format_pts
     assert format_period("2026-10") == "Oct 2026" and format_period("2026-10-01", "month") == "Oct 2026"
-    assert format_period("2026-10-26", "week") == "w/c 26 Oct 2026" and format_period("Pune") == "Pune"
+    # weeks as the dates they cover, never "w/c"
+    assert format_period("2026-10-05", "week") == "5–11 Oct 2026" and format_period("Pune") == "Pune"
+    assert format_period("2026-10-26", "week") == "26 Oct – 1 Nov 2026"
+    assert format_period("2026-12-28", "week") == "28 Dec 2026 – 3 Jan 2027"
+    assert format_period("2026-10-26", "day") == "Mon 26 Oct 2026"
     assert format_pts(-10.04) == "-10.0%" and format_pts(3.25) in ("+3.2%", "+3.3%")   # no "pts" jargon
 
 
@@ -116,3 +120,24 @@ def test_html_table_reads_in_dark_mode(tiny_db, tiny_context):
     html = table_html(t)
     assert "#191919" not in html and "color:#666" not in html
     assert "color:inherit" in html
+
+
+def test_long_trend_becomes_a_summary_table():
+    from dashboard.tables import trend_table
+    from tools.generic import turning_points
+    from tools.base import ToolResult
+    values = [194, 194, 183, 184, 183, 182, 182, 181, 182]
+    rows = [{"period": f"2026-{10 + (i * 7 + 4) // 31:02d}-{(i * 7 + 4) % 31 + 1:02d}", "value": v * 1000.0,
+             "row_count": 100} for i, v in enumerate(values)]
+    r = ToolResult(tool="trend", args={"metric": "total_sessions", "grain": "week"}, rows=rows, row_count=len(rows),
+                   summary=turning_points(rows))
+    t = trend_table("t1", r, None)
+    assert [row[0] for row in t.rows] == ["Start", "Biggest move", "Low", "Latest"]   # the peak is the start here
+    assert t.rows[1][3] == "-5.7% vs week before" and t.rows[-1][3] == "-6.2% vs start"
+    assert t.header == ["", "Week", "Total sessions", "Change"]
+
+
+def test_abbreviations_keep_their_capitals():
+    from core.naming import label, words
+    assert label("mrr") == "MRR" and words("net_mrr") == "net MRR" and label("partner_id") == "Partner ID"
+    assert label("avg_order_value") == "Avg order value"
