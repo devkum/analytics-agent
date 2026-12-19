@@ -11,11 +11,11 @@ It does everything run_day3.py does, then:
   7. works out the KPI cards and asks Claude to pick a chart per finding
   8. asks Claude to draft the report's words (with {n1} placeholders)
   -- checkpoint 4, auto-approved: every finding kept, Claude's charts used
-  9. builds runs/<run_id>/report.html: open it in a browser, Ctrl+P saves a PDF
+  9. builds runs/<run_id>/report_1.html: open it in a browser, Ctrl+P saves a PDF
 
 Day 5 additions: if the agent runs out of tool calls with items unanswered, it
 continues once automatically (like clicking Continue in the app); the report
-also comes as runs/<run_id>/report.pptx; and runs/<run_id>/dashboard.html is
+also comes as runs/<run_id>/report_1.pptx; and runs/<run_id>/dashboard.html is
 the interactive dashboard (code only, free).
 
 Day 6: --demo saas runs the second demo dataset, and the deck is the new
