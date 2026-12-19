@@ -2,3 +2,47 @@
 [browser]
 # Don't send anonymous usage statistics to Streamlit.
 gatherUsageStats = false
+
+[client]
+# Hide Streamlit's own "Deploy" button and developer menu items: this is an app, not a dev tool.
+toolbarMode = "minimal"
+
+# Day 6: the same look as the report, deck and dashboard. Navy for actions, orange only
+# for bad news, light grey panels, one clean font. A light and a dark version, so the
+# app follows the reader's choice (Settings > Theme).
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFontWeights = [700, 650, 600, 600, 600, 600]
+baseRadius = "0.6rem"
+buttonRadius = "0.5rem"
+showSidebarBorder = true
+metricValueFontWeight = 650
+
+[theme.light]
+primaryColor = "#1F3A5F"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F6F8"
+textColor = "#191919"
+borderColor = "#E1E5EA"
+linkColor = "#1F3A5F"
+redColor = "#C8502D"
+blueColor = "#1F3A5F"
+codeBackgroundColor = "#F4F6F8"
+dataframeHeaderBackgroundColor = "#F4F6F8"
+
+[theme.light.sidebar]
+backgroundColor = "#F4F6F8"
+secondaryBackgroundColor = "#FFFFFF"
+
+[theme.dark]
+primaryColor = "#7FA6D6"
+backgroundColor = "#0F1720"
+secondaryBackgroundColor = "#1A2430"
+textColor = "#E8ECF0"
+borderColor = "#2A3644"
+linkColor = "#9BBBE2"
+redColor = "#E07A57"
+
+[theme.dark.sidebar]
+backgroundColor = "#141D27"
+secondaryBackgroundColor = "#1A2430"
