@@ -66,10 +66,25 @@ def number_catalogue(result: AnalysisResult, provenance: list[ProvenanceIssue], 
     return numbers
 
 
+# Day 6: after a word that already says the direction, the sign goes: "fell 6.4%", never "fell -6.4%".
+DIRECTION_WORD = re.compile(r"\b(fell|fall|falls|dropped|drop|drops|declined|decline|declines|decreased|shrank|lost|"
+                            r"rose|rise|rises|grew|grow|grows|increased|gained|climbed|slipped|down|up)(\s+by)?\s*$",
+                            re.IGNORECASE)
+
+
 def fill(text: str, numbers: list[ReportNumber]) -> str:
     """Swap each {n3} for its formatted value. Unknown placeholders are left visible so you can spot them."""
     by_key = {n.key: n.display for n in numbers}
-    return PLACEHOLDER.sub(lambda m: by_key.get(m.group(1), m.group(0)), text)
+
+    def swap(m):
+        display = by_key.get(m.group(1))
+        if display is None:
+            return m.group(0)
+        if display[:1] in "+-" and DIRECTION_WORD.search(text[:m.start()]):
+            return display[1:]
+        return display
+
+    return PLACEHOLDER.sub(swap, text)
 
 
 def check_text(text: str, numbers: list[ReportNumber]) -> list[str]:

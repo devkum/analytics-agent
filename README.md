@@ -5,8 +5,9 @@ a validated dataset, the SQL behind every number, a data quality report, and a
 management report. The AI explains and chooses; code calculates and checks.
 
 > Status: **Day 6 of the build: analysis that reads like an analyst wrote it.** Changes are
-> explained in percentage points ("Pune took 9.9 pts off; without Pune, revenue would have
-> grown 4.2%"), the agent can drill into a segment with filters, the writing is checked for
+> explained the way a manager asks ("Revenue fell 6.4%. Of the revenue lost, 95% came from
+> Pune; growth in other cities made back 38%. Without Pune, revenue would have grown 4.2%"),
+> with "where the losses came from" and "where the gains came from" tables, the agent can drill into a segment with filters, the writing is checked for
 > house style, charts are sized to their content, and the PowerPoint export is a clean
 > business deck. Also: an Open dashboard button on the report page, a clean-data download
 > with a cleaning log, Claude's recommended fix per quality issue, and a second demo dataset

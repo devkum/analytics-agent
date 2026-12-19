@@ -49,7 +49,7 @@ from core.glossary import term
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
-from dashboard.tables import finding_tables, formatted_rows, table_html
+from dashboard.tables import finding_tables, formatted_rows, table_html, tables_html
 from schemas.analysis import QUESTION_TYPES, AnalysisPlan
 from data.generate_ecommerce import generate
 from data.generate_saas import generate as generate_saas
@@ -1039,8 +1039,8 @@ def stage_findings() -> None:
                 # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
                 # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
                 tables = finding_tables(f, run.results_by_id, ss.state.context)
-                for t in tables:
-                    st.markdown(table_html(t), unsafe_allow_html=True)
+                if tables:
+                    st.markdown(tables_html(tables), unsafe_allow_html=True)
                 if f.numbers:
                     with st.expander("Show sources"):
                         st.dataframe(pd.DataFrame([{

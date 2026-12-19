@@ -35,8 +35,11 @@ TERMS = {
                   "the results, but another explanation is possible. Not established: the data can't show it.",
     "question_type": "Decides how the answer is explained. Driver: why did X change (a bridge chart and the main "
                      "driver). Comparison: a ranking. Trend: a line with its turning point. Snapshot: the biggest parts.",
-    "contribution_pts": "A segment's change as points of the starting total. Pune -8.7M on an 87.5M total = -9.9 "
-                        "points. Points add up to the total % change, so they never go past 100% like 'share of change'.",
+    "contribution_pts": "Effect on total: a segment's change as a % of the starting total. Pune -8.7M on an 87.5M "
+                        "total = -9.9%. These add up to the total % change, so they never go past 100% like 'share of change'.",
+    "share_of_losses": "Of everything lost, the share each falling segment lost. Only falling segments count, so the "
+                       "shares add up to 100%. Example: of the revenue lost, 95% came from Pune. Share of gains works "
+                       "the same way for growing segments.",
     "step_cap": "The most tool calls the agent may make: about 2 per plan step and per instruction of yours, plus "
                 "3 spare, at most 30. The budget cap is the real cost guard.",
     "placeholder": "A number in the report's words is written as {n3}; code swaps in the traced value, so the "

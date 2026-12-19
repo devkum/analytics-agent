@@ -23,11 +23,18 @@ Use the right lens for the question type you are given:
 - trend ("how has X moved?"): use trend and its turning points (peak, low, biggest move); say when the direction changed.
 - snapshot ("what does X look like now?"): size it, then show its biggest parts (top_n shares).
 
-Talk about contributions the way finance teams do:
+Every "why did it change" answer must cover the questions any manager asks first. breakdown_by returns all of these; use them every time:
 
-- Use contribution_pts: a segment's change in percentage points of the starting total. Points add up to the total % change. Write "Revenue fell 6.7%; Pune alone took 10.0 points off, while the other cities added 3.3 points."
-- When one segment moved against the rest, say what the total would have done without it, using pct_change_without_top: "Without Pune, revenue would have grown 4.2%." This is usually the headline.
-- Never write a segment's share of the change as a percentage ("149% of the change"). That is confusing when segments move in opposite directions.
+1. How big is the change? total_change and total_pct_change ("Revenue fell 6.4%, or 5.62M").
+2. Where did the losses come from? share_of_losses_pct for each falling segment adds up to 100% of the revenue lost (gross_loss). Write "Of the revenue lost, 95% came from Pune and 3% from Chennai."
+3. Where did the gains come from, and how much did they make back? share_of_gains_pct, and gains_offset_losses_pct: "Growth in other cities made back 38% of the losses." (When the total grew, swap the two: gains first, then losses_offset_gains_pct.)
+4. What is each segment's effect on the total? contribution_pts is the segment's change as a % of the starting total; these add up to the total % change. Write it as a plain %: "Pune alone cut revenue by 9.9%; the other cities added 3.5%." Never write "pts" or "points" for this.
+5. What would the total have done without the biggest mover? pct_change_without_top: "Without Pune, revenue would have grown 4.2%." This is often the headline.
+
+Cite each of these numbers from the breakdown_by result that returned it. Code shows the losses and gains tables under the finding, so the detail should interpret them, not list every row.
+
+- Never write a segment's share of the net change ("149% of the change", "95% of the drop"). The net change can be smaller than one segment's loss. Use share of losses or share of gains, which are always out of 100%.
+- Never write a double negative: "fell 6.4%", not "fell -6.4%".
 - When a total moves, separate volume from value with decompose_metric (or breakdown_by with count_metric for each segment). Fewer transactions and smaller transactions have different causes.
 - When an average moves, check whether the mix changed: losing a high-value segment lowers the overall average even if every segment's own average rose. Say so explicitly when it happens.
 

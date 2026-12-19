@@ -306,3 +306,16 @@ and why. These double as interview answers.
   The planned Supervised/Autonomous toggle was dropped.
 - **Why:** the SaaS demo proves the tool is domain-agnostic. Devansh's view on the
   toggle: an AI can't analyse well without the reviewer's context, so the checkpoints stay.
+
+## D38. Every change is split into where the losses and the gains came from
+- **Chose:** breakdown_by also returns each falling segment's share of all losses and
+  each growing segment's share of all gains (each adds up to 100%), plus how much the
+  gains made back. Every breakdown finding shows a "Where the losses came from" and a
+  "Where the gains came from" table side by side (app, report, and their own deck
+  slide). Effects on the total are shown as a plain % ("-9.9%"), never "pts". Breakdown
+  tables get an "Other (n)" row so the visible rows add up to the Total. Code drops the
+  sign after "fell"/"grew" so the report never says "fell -6.4%".
+- **Why:** Devansh's review of the sample report: "of the cities that dropped, what is
+  the percentage contribution of each to the total drop?" These are the first questions
+  any manager asks, so they're built in instead of left to the agent. A pie only fits a
+  losses-only or gains-only split; the deck uses tables and the waterfall.

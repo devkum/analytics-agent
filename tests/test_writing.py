@@ -13,8 +13,11 @@ def test_first_person_and_share_of_change_are_caught():
     assert style_problems("Pune's drop explains the decline.") == []
     problems = style_problems("I could not run the split, so I took the numbers from separate comparisons.")
     assert len(problems) == 1 and "first person" in problems[0]
-    assert "points of the" in style_problems("Pune's change is 149% of the net change.")[0]
-    assert "points of the" in style_problems("Pune was {n4} of the total change.")[0]
+    assert "share_of_losses" in style_problems("Pune's change is 149% of the net change.")[0]
+    assert "share_of_losses" in style_problems("Pune was {n4} of the total change.")[0]
+    assert "jargon" in style_problems("Pune took 9.9 pts off.")[0]
+    assert "double negative" in style_problems("Revenue fell -6.4% in November.")[0]
+    assert style_problems("Of the revenue lost, 95% came from Pune; growth elsewhere made back 38%.") == []
     assert "Filler" in style_problems("It is worth noting that revenue fell.")[0]
     assert style_problems("Status and US revenue grew.") == []     # no false alarms on 'status' or 'US'
 

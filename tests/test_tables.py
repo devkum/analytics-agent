@@ -37,19 +37,42 @@ def test_comparison_table_reads_like_a_spreadsheet(tiny_db, tiny_context):
         ["Orders", "4", "5", "+1", "+25.0%"],
         ["Revenue per order", "250", "300", "+50", "+20.0%"],
     ]
-    assert t.driver == ("Revenue grew 50.0%: more orders added 25.0 pts and a higher revenue per order added 25.0 pts.")
+    assert t.driver == ("Revenue grew 50.0%: more orders added 25.0% and a higher revenue per order added 25.0%.")
     assert t.sources == ["t1", "t2"]
 
 
 def test_breakdown_table_and_its_driver_line(tiny_db, tiny_context):
     tables = finding_tables(finding("t3"), results(tiny_db, tiny_context), tiny_context)
     t = tables[0]
-    assert t.header == ["City", "Oct 2026", "Nov 2026", "Change", "%", "Contribution (pts)"]
-    assert t.rows[0] == ["Delhi", "700", "1,400", "+700", "+100.0%", "+70.0 pts"]   # biggest mover first
-    assert t.rows[-1] == ["Total", "1,000", "1,500", "+500", "+50.0%", "+50.0 pts"]  # points add up to the total %
-    # Day 6: points, not "140% of the net change"
-    assert t.driver == ("Revenue grew 50.0%. Delhi alone added 70.0 pts; the other cities together took 20.0 pts off. "
-                        "Without Delhi, revenue would have fallen 66.7%.")
+    assert t.header == ["City", "Oct 2026", "Nov 2026", "Change", "% change", "Effect on total"]
+    assert t.rows[0] == ["Delhi", "700", "1,400", "+700", "+100.0%", "+70.0%"]   # biggest mover first
+    assert t.rows[-1] == ["Total", "1,000", "1,500", "+500", "+50.0%", "+50.0%"]  # effects add up to the total %
+    # Day 6: gains and losses split on their own, never "140% of the net change"
+    assert t.driver == ("Revenue grew 50.0% (+500). All of the revenue gained came from Delhi; falls in other cities "
+                        "took back 29% of the gains. Without Delhi, revenue would have fallen 66.7%.")
+    gains, losses = tables[2], tables[1]
+    assert losses.title == "Where the losses came from" and losses.kind == "losses"
+    assert losses.rows == [["Pune", "-200", "100%"], ["Total", "-200", "100%"]]
+    assert gains.rows == [["Delhi", "+700", "100%"], ["Total", "+700", "100%"]]
+
+
+def test_losses_table_adds_an_other_row():
+    from dashboard.tables import split_table, breakdown_table
+    from tools.base import ToolResult
+    rows = [{"segment": f"C{i}", "value_a": 100.0, "value_b": 100.0 - (10 - i), "change": -(10.0 - i),
+             "pct_change": -(10.0 - i), "contribution_pts": -(10.0 - i) / 10, "share_of_losses_pct": (10 - i) / 45 * 100,
+             "share_of_gains_pct": None, "rows_a": 50, "rows_b": 50, "small_sample": False} for i in range(9)]
+    r = ToolResult(tool="breakdown_by", args={"metric": "revenue", "dimension": "city", "period_a": "2026-10",
+                                               "period_b": "2026-11"},
+                   summary={"total_a": 900.0, "total_b": 855.0, "total_change": -45.0, "total_pct_change": -5.0,
+                            "gross_loss": 45.0, "gross_gain": 0.0, "falling_segments": 9, "growing_segments": 0,
+                            "top_segment": "C0", "top_contribution_pts": -1.0, "others_contribution_pts": -4.0},
+                   rows=rows, row_count=9)
+    t = split_table("t1", r, None, "losses")
+    assert t.rows[-2][0] == "Other (4 cities)" and t.rows[-1] == ["Total", "-45", "100%"]
+    b = breakdown_table("t1", r, None)
+    assert b.rows[-2][0] == "Other (4 cities)" and b.rows[-1][-1] == "-5.0%"   # visible rows add up to the total
+    assert split_table("t1", r, None, "gains") is None
 
 
 def test_other_results_get_a_plain_table(tiny_db, tiny_context):
@@ -84,7 +107,7 @@ def test_period_and_points_formatting():
     from core.formatting import format_period, format_pts
     assert format_period("2026-10") == "Oct 2026" and format_period("2026-10-01", "month") == "Oct 2026"
     assert format_period("2026-10-26", "week") == "w/c 26 Oct 2026" and format_period("Pune") == "Pune"
-    assert format_pts(-10.04) == "-10.0 pts" and format_pts(3.25) == "+3.2 pts" or format_pts(3.25) == "+3.3 pts"
+    assert format_pts(-10.04) == "-10.0%" and format_pts(3.25) in ("+3.2%", "+3.3%")   # no "pts" jargon
 
 
 def test_html_table_reads_in_dark_mode(tiny_db, tiny_context):

@@ -101,6 +101,7 @@ class SummaryTable:
     driver: str = ""                    # the one-line takeaway, written by code
     note: str = ""                      # e.g. "Top 6 of 14 segments."
     sources: list[str] = field(default_factory=list)   # tool call ids it was built from
+    kind: str = ""                      # Day 6: "losses" / "gains" tables are drawn side by side
 
 
 def humanize(name: str) -> str:
@@ -138,13 +139,20 @@ def comparison_row(label: str, a, b, unit: str) -> list[str]:
     return [label, format_value(a, unit), format_value(b, unit), format_change(change, unit), format_change(pct, "percent")]
 
 
-def pts_phrase(pts: float) -> str:
-    """-6.2 -> 'took 6.2 pts off', 0.3 -> 'added 0.3 pts', ~0 -> 'made almost no difference'."""
+def effect_phrase(pts: float) -> str:
+    """An effect on the total, in % of the starting total: -6.2 -> 'cut it by 6.2%', 0.3 -> 'added 0.3%'."""
     if pts is None:
         return "made no measurable difference"
     if abs(pts) < 0.05:
         return "made almost no difference"
-    return f"took {abs(pts):.1f} pts off" if pts < 0 else f"added {pts:.1f} pts"
+    return f"cut it by {abs(pts):.1f}%" if pts < 0 else f"added {pts:.1f}%"
+
+
+def share_text(pct) -> str:
+    """95.37 -> '95%', 3.2 -> '3%', 0.4 -> 'under 1%'."""
+    if pct is None:
+        return "n/a"
+    return "under 1%" if pct < 1 else f"{pct:.0f}%"
 
 
 def moved(pct: float | None) -> str:
@@ -167,8 +175,8 @@ def scope(result: ToolResult) -> str:
 
 def decompose_driver(result: ToolResult, context) -> str:
     """
-    Day 6, in percentage points of the starting total, so the parts add up to the headline %:
-    'Revenue fell 6.7%: fewer orders took 6.2 pts off and a lower revenue per order took 0.5 pts off.'
+    Day 6, as % of the starting total, so the parts add up to the headline %:
+    'Revenue fell 6.7%: fewer orders cut it by 6.2% and a lower revenue per order cut it by 0.5%.'
     """
     s, rows = result.summary, result.rows
     if not rows or not s.get("total_change"):
@@ -180,8 +188,8 @@ def decompose_driver(result: ToolResult, context) -> str:
     lower = "a lower" if (rows[1]["value_b"] or 0) < (rows[1]["value_a"] or 0) else "a higher"
     c_pts, a_pts = s.get("count_effect_pts"), s.get("average_effect_pts")
     joiner = " and " if (c_pts or 0) * (a_pts or 0) >= 0 else ", while "
-    text = (f"{humanize(total_metric)} {moved(s.get('pct_change'))}: {fewer} {noun} {pts_phrase(c_pts)}"
-            f"{joiner}{lower} {per} {pts_phrase(a_pts)}.")
+    text = (f"{humanize(total_metric)} {moved(s.get('pct_change'))}: {fewer} {noun} {effect_phrase(c_pts)}"
+            f"{joiner}{lower} {per} {effect_phrase(a_pts)}.")
     return scope(result) + (text[0].lower() + text[1:] if scope(result) else text)
 
 
@@ -229,72 +237,147 @@ def plural(dim: str) -> str:
 
 def breakdown_driver(r: ToolResult, context) -> str:
     """
-    Day 6: the story of a breakdown in points, written by code, e.g.
-      'Revenue fell 6.7%. Pune alone took 10.0 pts off; the other cities together
-       added 3.3 pts. Without Pune, revenue would have grown 4.0%.'
-    Points of the starting total always add up to the headline %, so the reader
-    never sees '149% of the change'.
+    Day 6: the story of a breakdown, written by code, the way an analyst says it:
+      'Revenue fell 6.4% (-5.62M). Of the revenue lost, 95% came from Pune; growth
+       in other cities made back 38% of the losses. Without Pune, revenue would
+       have grown 4.2%.'
+    Losses and gains are split on their own, so each adds up to 100% and the
+    reader never sees '149% of the change'.
     """
     s = r.summary
     if not r.rows:
         return ""
+    unit = metric_unit(r, context)
     metric = humanize(r.args["metric"])
     dim = humanize(r.args["dimension"].split(".")[-1]).lower()
     if s.get("top_contribution_pts") is None:   # not additive (an average): name the biggest mover only
         top = r.rows[0]
         return f"{scope(r)}{metric.lower() if scope(r) else metric} moved most in {top['segment']} ({format_change(top['pct_change'], 'percent')})."
-    total, top, rest = s.get("total_pct_change"), s["top_contribution_pts"], s.get("others_contribution_pts")
-    seg = s["top_segment"]
-    opposite = (top or 0) * (rest or 0) < 0
-    lead = f"{metric} {moved(total)}."
+    total = s.get("total_pct_change")
+    lead = f"{metric} {moved(total)}"
+    if s.get("total_change"):
+        lead += f" ({format_change(s['total_change'], unit)})"
+    lead += "."
     if scope(r):
         lead = scope(r) + lead[0].lower() + lead[1:]
     if s.get("segments") == 1:
-        return f"{lead} All of it sits in {seg}, the only {dim} in this slice of the data."
-    text = f"{lead} {seg}{' alone' if opposite else ''} {pts_phrase(top)}; the other {plural(dim)} together {pts_phrase(rest)}."
+        return f"{lead} All of it sits in {s['top_segment']}, the only {dim} in this slice of the data."
+
+    fell = (s.get("total_change") or 0) < 0
+    side, other = ("losses", "gains") if fell else ("gains", "losses")
+    rows = [row for row in r.rows if row.get(f"share_of_{side}_pct") is not None]
+    if not rows:
+        return lead
+    word = metric.lower()
+    first = rows[0]
+    if len(rows) == 1:
+        text = f"{lead} All of the {word} {'lost' if fell else 'gained'} came from {first['segment']}"
+    else:
+        text = (f"{lead} Of the {word} {'lost' if fell else 'gained'}, "
+                f"{share_text(first[f'share_of_{side}_pct'])} came from {first['segment']}")
+        if first[f"share_of_{side}_pct"] < 80 and len(rows) > 1:
+            text += f" and {share_text(rows[1][f'share_of_{side}_pct'])} from {rows[1]['segment']}"
+    offset = s.get("gains_offset_losses_pct") if fell else s.get("losses_offset_gains_pct")
+    if offset:
+        verb = "growth in other" if fell else "falls in other"
+        back = "made back" if fell else "took back"
+        text += f"; {verb} {plural(dim)} {back} {share_text(offset)} of the {side}."
+    else:
+        text += f". Every {dim} {'fell' if fell else 'grew'}."
     without = s.get("pct_change_without_top")
-    if opposite and without is not None:
+    opposite = (s.get("top_contribution_pts") or 0) * (s.get("others_contribution_pts") or 0) < 0
+    if opposite and without is not None and s.get("top_segment") == first["segment"]:
         verb = "grown" if without > 0 else "fallen"
-        text += f" Without {seg}, {metric.lower()} would have {verb} {abs(without):.1f}%."
+        text += f" Without {first['segment']}, {word} would have {verb} {abs(without):.1f}%."
     top_row = r.rows[0]
     if "volume_effect" in top_row and top_row["change"]:
-        unit = metric_unit(r, context)
         noun = count_noun(s.get("count_metric", "rows"))
         vol, val = top_row["volume_effect"], top_row["value_effect"]
         main = f"volume ({'fewer' if vol < 0 else 'more'} {noun}, {format_change(vol, unit)})"
-        other = f"value per {noun.rstrip('s')} ({format_change(val, unit)})"
+        rest = f"value per {noun.rstrip('s')} ({format_change(val, unit)})"
         if abs(val) > abs(vol):
-            main, other = other.replace("value", "value", 1), main
-        text += f" Most of {seg}'s change came from {main} rather than {other}."
+            main, rest = rest, main
+        text += f" Most of {top_row['segment']}'s change came from {main} rather than {rest}."
     return text
 
 
+def other_label(n: int, dim: str) -> str:
+    return f"Other ({n} {plural(dim.lower()) if n != 1 else dim.lower()})"
+
+
 def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
-    """Segment | Oct 2026 | Nov 2026 | Change | % | Contribution (pts), biggest movers first."""
+    """
+    Segment | Oct 2026 | Nov 2026 | Change | % change | Effect on total, biggest movers first.
+    Day 6: when segments are left out, an "Other (n cities)" row keeps the rows adding up to the Total.
+    """
     unit = metric_unit(r, context)
     a, b = period_labels(r.args["period_a"], r.args["period_b"])
     dim = humanize(r.args["dimension"].split(".")[-1])
-    pts = any(row.get("contribution_pts") is not None for row in r.rows)
-    header = [dim, a, b, "Change", "%"] + (["Contribution (pts)"] if pts else [])
+    effect = any(row.get("contribution_pts") is not None for row in r.rows)
+    header = [dim, a, b, "Change", "% change"] + (["Effect on total"] if effect else [])
+    total_known = effect and r.summary.get("total_a") is not None
+    shown = r.rows[:BREAKDOWN_ROWS - 1] if total_known and r.row_count > BREAKDOWN_ROWS else r.rows[:BREAKDOWN_ROWS]
     rows = []
-    for row in r.rows[:BREAKDOWN_ROWS]:
+    for row in shown:
         cells = [str(row["segment"]), format_value(row["value_a"], unit), format_value(row["value_b"], unit),
                  format_change(row["change"], unit), format_change(row["pct_change"], "percent")]
-        if pts:
+        if effect:
             cells.append(format_pts(row.get("contribution_pts")))
         rows.append(cells)
-    if pts and r.summary.get("total_a") is not None:
-        rows.append(["Total", format_value(r.summary["total_a"], unit), format_value(r.summary["total_b"], unit),
-                     format_change(r.summary["total_change"], unit),
-                     format_change(r.summary["total_pct_change"], "percent"),
-                     format_pts(r.summary["total_pct_change"])])
-    note = f"Top {BREAKDOWN_ROWS} of {r.row_count} segments, by size of change." if r.row_count > BREAKDOWN_ROWS else ""
-    if pts:
-        note = (note + " " if note else "") + ("Contribution = each segment's change as points of the starting "
-                                                "total; they add up to the total % change.")
+    if total_known:
+        s = r.summary
+        left = r.row_count - len(shown)
+        if left > 0:
+            oa = s["total_a"] - sum(row["value_a"] or 0 for row in shown)
+            ob = s["total_b"] - sum(row["value_b"] or 0 for row in shown)
+            rows.append([other_label(left, dim), format_value(oa, unit), format_value(ob, unit),
+                         format_change(ob - oa, unit), format_change(pct_change(oa, ob), "percent"),
+                         format_pts(round((ob - oa) / s["total_a"] * 100, 2) if s["total_a"] else None)])
+        rows.append(["Total", format_value(s["total_a"], unit), format_value(s["total_b"], unit),
+                     format_change(s["total_change"], unit), format_change(s["total_pct_change"], "percent"),
+                     format_pts(s["total_pct_change"])])
+    note = ""
+    if effect:
+        note = ("Effect on total = each segment's change as a % of the starting total, so the rows add up to the "
+                "total % change.")
     title = f"{humanize(r.args['metric'])} by {dim.lower()}" + (f" ({r.summary['filter']})" if r.summary.get("filter") else "")
     return SummaryTable(title=title, header=header, rows=rows, numeric=[False] + [True] * (len(header) - 1),
                         driver=breakdown_driver(r, context), note=note, sources=[cid])
+
+
+def split_table(cid: str, r: ToolResult, context, side: str) -> SummaryTable | None:
+    """
+    Day 6 (Devansh's rule): "Where the losses came from" or "Where the gains came from".
+      City      Change    Share of losses
+      Pune      -8.69M    95%
+      Chennai   -292K     3%
+      Delhi     -131K     1%
+      Total     -9.11M    100%
+    Only the segments that moved that way, so the shares always add up to 100%.
+    """
+    s = r.summary
+    key = f"share_of_{side}_pct"
+    gross = s.get("gross_loss" if side == "losses" else "gross_gain")
+    rows_in = [row for row in r.rows if row.get(key) is not None]
+    if not rows_in or not gross:
+        return None
+    unit = metric_unit(r, context)
+    dim = humanize(r.args["dimension"].split(".")[-1])
+    count = s.get("falling_segments" if side == "losses" else "growing_segments", len(rows_in))
+    shown = rows_in[:BREAKDOWN_ROWS - 1] if count > BREAKDOWN_ROWS else rows_in[:BREAKDOWN_ROWS]
+    sign = -1 if side == "losses" else 1
+    rows = [[str(row["segment"]), format_change(row["change"], unit), share_text(row[key])] for row in shown]
+    left = count - len(shown)
+    if left > 0:
+        rest = gross - sum(abs(row["change"]) for row in shown)
+        rows.append([other_label(left, dim), format_change(sign * rest, unit), share_text(rest / gross * 100)])
+    rows.append(["Total", format_change(sign * gross, unit), "100%"])
+    word = "lost" if side == "losses" else "gained"
+    a, b = period_labels(r.args["period_a"], r.args["period_b"])
+    return SummaryTable(title=f"Where the {side} came from", header=[dim, "Change", f"Share of {side}"],
+                        rows=rows, numeric=[False, True, True], sources=[cid], kind=side,
+                        note=f"{plural(dim.lower()).capitalize()} whose {humanize(r.args['metric']).lower()} "
+                             f"{'fell' if side == 'losses' else 'grew'}, {a} to {b}; share of all {humanize(r.args['metric']).lower()} {word}.")
 
 
 def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
@@ -311,7 +394,11 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
     else:
         keys = [c for c in r.columns if c not in ("small_sample",)][:6]
         header, title = [humanize(k) for k in keys], f"Result of {cid}"
-    shown = r.rows[-LIST_ROWS:] if r.tool == "trend" else r.rows[:LIST_ROWS]
+    rows_in = r.rows
+    if r.tool == "trend":   # Day 6: a part-covered edge period (a 2-day week) would look like a collapse
+        partial = set(r.summary.get("partial_periods_left_out", []))
+        rows_in = [row for row in r.rows if row.get("period") not in partial]
+    shown = rows_in[-LIST_ROWS:] if r.tool == "trend" else rows_in[:LIST_ROWS]
     formatted = formatted_rows(r, context, shown)
     if r.tool == "trend":
         for row in formatted:
@@ -319,6 +406,8 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
     rows = [[str(row.get(k, "")) for k in keys] for row in formatted]
     numeric = [any(isinstance(x.get(k), (int, float)) and not isinstance(x.get(k), bool) for x in shown) for k in keys]
     note = f"Showing {len(shown)} of {r.row_count} rows." if r.row_count > len(shown) else ""
+    if len(rows_in) < len(r.rows):
+        note = (note + " " if note else "") + "Part-covered periods at the edges are left out."
     return SummaryTable(title=title, header=header, rows=rows, numeric=numeric, note=note, sources=[cid],
                         driver=list_driver(r, context))
 
@@ -359,7 +448,13 @@ def finding_tables(finding, results: dict[str, ToolResult], context=None) -> lis
         tables.append(comparison)
     breakdown = next((cid for cid in ids if results[cid].tool == "breakdown_by"), None)
     if breakdown:
-        tables.append(breakdown_table(breakdown, results[breakdown], context))
+        r = results[breakdown]
+        tables.append(breakdown_table(breakdown, r, context))
+        # Day 6: the two questions everyone asks next, answered every time.
+        for side in ("losses", "gains"):
+            t = split_table(breakdown, r, context, side)
+            if t:
+                tables.append(t)
     if not tables:
         usable = [cid for cid in ids if results[cid].tool != "describe_table"]
         if usable:
@@ -399,3 +494,26 @@ def table_html(t: SummaryTable) -> str:
             f"<table style='border-collapse:collapse;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;"
             f"color:inherit;background:transparent'><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
             f"{lines}{note}</div>")
+
+
+def tables_html(tables: list[SummaryTable]) -> str:
+    """
+    Day 6: a finding's tables as HTML, with the "Where the losses came from" and
+    "Where the gains came from" tables side by side, each under its own small title.
+    """
+    out, i = [], 0
+    while i < len(tables):
+        t = tables[i]
+        if t.kind:
+            group = [t]
+            while i + 1 < len(tables) and tables[i + 1].kind and len(group) < 2:
+                i += 1
+                group.append(tables[i])
+            cells = "".join(
+                f"<div style='flex:1 1 260px;min-width:240px'><p style='margin:4px 0;font-size:13px;font-weight:600;"
+                f"color:inherit;opacity:0.85'>{escape(g.title)}</p>{table_html(g)}</div>" for g in group)
+            out.append(f"<div style='display:flex;flex-wrap:wrap;gap:24px'>{cells}</div>")
+        else:
+            out.append(table_html(t))
+        i += 1
+    return "".join(out)

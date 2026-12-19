@@ -150,9 +150,15 @@ def breakdown_by(con: duckdb.DuckDBPyConnection, context: DatasetContext, metric
     """
     Which segments drove the change? For each segment: value in A, value in B,
     change, % change, and (for additive metrics, Day 6) its contribution in
-    percentage points of the starting total. Contributions add up to the total
-    % change. The summary also says what the change would have been without the
-    biggest mover ("without Pune, revenue would have grown 4.1%").
+    percentage points of the starting total (shown to people as "effect on total,
+    %"). Contributions add up to the total % change. The summary also says what
+    the change would have been without the biggest mover ("without Pune, revenue
+    would have grown 4.1%").
+
+    Losses and gains are also split on their own: each falling segment's share
+    of all the losses (share_of_losses_pct, adds to 100%) and each growing
+    segment's share of all the gains, plus how much of the losses the gains made
+    back. "Of the revenue lost, 95% came from Pune; growth elsewhere made back 38%."
 
     With count_metric (e.g. order_count), each segment's change is also split
     into a volume effect (fewer orders) and a value effect (smaller orders), in
@@ -171,10 +177,19 @@ def breakdown_by(con: duckdb.DuckDBPyConnection, context: DatasetContext, metric
     total_b = sum(r["value_b"] or 0 for r in rows) if m.additive else None
     for r in rows:
         r["contribution_pts"] = contribution_pts(r["change"], total_a) if m.additive else None
+    # Day 6 (Devansh's rule): split the losses and the gains on their own, so each adds up to 100%.
+    # "Of the revenue lost, 95% came from Pune" answers the question every reader asks first.
+    gross_loss = -sum(r["change"] for r in rows if r["change"] < 0) if m.additive else None
+    gross_gain = sum(r["change"] for r in rows if r["change"] > 0) if m.additive else None
+    for r in rows:
+        r["share_of_losses_pct"] = (round(-r["change"] / gross_loss * 100, 2)
+                                    if m.additive and r["change"] < 0 and gross_loss else None)
+        r["share_of_gains_pct"] = (round(r["change"] / gross_gain * 100, 2)
+                                   if m.additive and r["change"] > 0 and gross_gain else None)
     rows.sort(key=lambda r: abs(r["change"]), reverse=True)
 
     columns = ["segment", "value_a", "value_b", "change", "pct_change", "contribution_pts",
-               "rows_a", "rows_b", "small_sample"]
+               "share_of_losses_pct", "share_of_gains_pct", "rows_a", "rows_b", "small_sample"]
     count_name = count_metric
     if count_metric:
         cm = get_metric(context, count_metric)
@@ -206,6 +221,23 @@ def breakdown_by(con: duckdb.DuckDBPyConnection, context: DatasetContext, metric
             "others_contribution_pts": contribution_pts(rest_b - rest_a, total_a),
             "pct_change_without_top": pct_change(rest_a, rest_b),
         })
+        losers = [r for r in rows if r["change"] < 0]
+        gainers = [r for r in rows if r["change"] > 0]
+        summary.update({
+            "gross_loss": round(gross_loss, 4), "gross_gain": round(gross_gain, 4),
+            "falling_segments": len(losers), "growing_segments": len(gainers),
+        })
+        if losers:
+            summary.update({"top_loser": losers[0]["segment"],
+                            "top_loser_share_of_losses_pct": losers[0]["share_of_losses_pct"]})
+        if gainers:
+            summary.update({"top_gainer": gainers[0]["segment"],
+                            "top_gainer_share_of_gains_pct": gainers[0]["share_of_gains_pct"]})
+        # How much of the losses the gains made back (or of the gains the losses took back).
+        if total_b < total_a and gross_loss:
+            summary["gains_offset_losses_pct"] = round(gross_gain / gross_loss * 100, 2)
+        elif total_b > total_a and gross_gain:
+            summary["losses_offset_gains_pct"] = round(gross_loss / gross_gain * 100, 2)
     if count_name:
         summary["count_metric"] = count_name
     _with_filters({}, summary, fs)

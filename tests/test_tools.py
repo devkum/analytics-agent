@@ -51,6 +51,11 @@ def test_breakdown_by_city_contributions_add_up(tiny_db, tiny_context):
     assert s["pct_change_without_top"] == pytest.approx(-66.67)   # Pune alone: 300 -> 100
     assert r.rows[0]["segment"] == "Delhi"  # biggest change first
     assert all(row["small_sample"] for row in r.rows)  # tiny data is flagged
+    # Day 6: losses and gains split on their own, each out of 100%
+    assert by_city["Pune"]["share_of_losses_pct"] == 100.0 and by_city["Pune"]["share_of_gains_pct"] is None
+    assert by_city["Delhi"]["share_of_gains_pct"] == 100.0
+    assert s["gross_loss"] == 200 and s["gross_gain"] == 700 and s["top_loser"] == "Pune"
+    assert s["losses_offset_gains_pct"] == pytest.approx(28.57)   # the fall in Pune took back 200 of the 700 gained
 
 
 def test_breakdown_joins_dimension_from_another_table(tiny_db, tiny_context):
