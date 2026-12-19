@@ -101,7 +101,7 @@ def test_product_tools_find_the_weak_october_cohort(saas):
     weekly = tool(saas, "check_change", metric="sessions", **OCT_NOV).summary
     assert "each date in the data" in weekly["method"]                         # weekly data: no zero-filled days
     monthly = tool(saas, "check_change", metric="mrr", **OCT_NOV).summary
-    assert monthly["p_value"] is None and "expected_range" in monthly["verdict"]
+    assert monthly["p_value"] is None and "earlier periods" in monthly["verdict"]
 
 
 def test_funnel_counts_only_steps_in_order(tmp_path):
@@ -125,3 +125,14 @@ def test_funnel_counts_only_steps_in_order(tmp_path):
     assert r.error == "", r.error
     assert [row["entities"] for row in r.rows] == [4, 2, 1]
     assert r.summary["biggest_drop_before"] == "trial"
+
+
+def test_stats_results_get_readable_tables(shop):
+    from dashboard.stats_tables import stats_table
+    r = tool(shop, "check_change", metric="revenue", filters={"city": "Pune"}, **OCT_NOV)
+    t = stats_table("t9", r, shop.context)
+    assert t.title.startswith("Is the change real? Revenue (city = Pune)")
+    assert [row[0] for row in t.rows][:3] == ["Change", "Likely range of the true difference, per day (95%)", "Verdict"]
+    assert "p_value" not in str(t.rows) and t.sources == ["t9"]
+    mix = stats_table("t3", tool(shop, "mix_vs_rate", metric="avg_order_value", dimension="city", **OCT_NOV), shop.context)
+    assert mix.header[-2:] == ["Mix effect", "Rate effect"] and mix.rows[-1][0] == "Total"

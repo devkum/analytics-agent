@@ -25,3 +25,5 @@ finding slides, checked by code), abbreviations in capitals (MRR, AOV), no doubl
 If the reviewer has fixed the selection (a list of findings to use), use exactly those findings, no more and
 no fewer: put every other finding in dropped. You may reorder them, change roles, and rewrite the title,
 summary and links so the story fits the selection.
+
+Statistical checks: a finding that only reports a statistical check (for example "the change is beyond normal variation" or "the calendar explains a small part") supports another finding; it is not a story item of its own. Leave it out with the reason "supports finding N" unless the check changes the answer (the calendar or the mix explains most of the change, or the result disappears without a few extreme values).

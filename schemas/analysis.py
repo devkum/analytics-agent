@@ -36,6 +36,26 @@ QUESTION_TYPES = {
 }
 
 
+# Day 7: the statistical lens. Which checks the analysis runs, chosen at the plan step by question type,
+# so statistics answer the question instead of fishing for something "significant".
+Check = Literal["is_it_real", "calendar", "mix_vs_rate", "outliers", "expected_range", "unusual_points",
+                "distribution", "concentration", "correlation", "cohorts", "active_users", "funnel"]
+CHECKS = {
+    "is_it_real": "Is the change bigger than normal random variation? (check_change)",
+    "calendar": "How much is just the calendar: 31 vs 30 days, weekdays? (calendar_check)",
+    "mix_vs_rate": "Did an average move because the mix of groups shifted? (mix_vs_rate)",
+    "outliers": "Does the answer hold without a few extreme values? (outlier_effect)",
+    "expected_range": "Is the value outside its normal range? (expected_range)",
+    "unusual_points": "Which days or weeks stand out? (unusual_points)",
+    "distribution": "What does the spread look like; is the median fairer than the average? (distribution)",
+    "concentration": "How few segments make most of the total? (pareto)",
+    "correlation": "Do two metrics move together? Never proof of cause. (correlation)",
+    "cohorts": "Do customers who started at different times stay at different rates? (retention_cohort)",
+    "active_users": "How many active users or accounts, new vs returning? (active_users)",
+    "funnel": "Where do people drop out between steps? (funnel)",
+}
+
+
 class PlanStep(BaseModel):
     step: str = Field(description="One sentence: what this step finds out, e.g. 'Size the revenue change, November vs October'.")
     tool: str = Field(default="", description="The tool you expect to use for it, from the tool list.")
@@ -47,6 +67,9 @@ class AnalysisPlan(BaseModel):
         "driver: why did something change. comparison: how do groups compare. "
         "trend: how has something moved over time. snapshot: what does something look like now."))
     steps: list[PlanStep] = Field(description="3 to 6 steps in the order you will take them.")
+    checks: list[Check] = Field(default_factory=list, description=(
+        "The statistical checks this question needs, at most 3, chosen by question type (see the instructions). "
+        "Each one is run on the main change or the main driver only, never on everything."))
     analyst_notes: str = Field(default="", description="Leave this empty: the human reviewer fills it in.")
 
 

@@ -51,7 +51,7 @@ from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from dashboard.tables import finding_tables, formatted_rows, table_html, tables_html
-from schemas.analysis import QUESTION_TYPES, AnalysisPlan
+from schemas.analysis import CHECKS, QUESTION_TYPES, AnalysisPlan
 from data.generate_ecommerce import generate
 from data.generate_saas import generate as generate_saas
 from schemas.context import DatasetContext
@@ -723,7 +723,8 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
             default = saved.get("action") or ("leave" if n in covered or not recommended else recommended)
             action = right.selectbox("Action", options, format_func=lambda a, i=issue: label_for(i, a),
                                      index=options.index(default), key=f"act_{n}_{v}",
-                                     help="Exclude drops the rows. " + term("flag"))
+                                     help="Exclude drops the rows. " + term("flag")
+                                     + (" Cap: " + term("cap") if "cap" in options else ""))
             if action == "leave":
                 chosen[n] = {"action": "leave"}   # remembered, so a recommendation you turned down stays turned down
                 continue
@@ -921,6 +922,11 @@ def stage_plan() -> None:
     qtypes = list(QUESTION_TYPES)
     qtype = st.selectbox("Kind of question", qtypes, index=qtypes.index(plan.question_type), key=f"qtype_{v}",
                          format_func=lambda t: f"{t.title()}: {QUESTION_TYPES[t]}", help=term("question_type"))
+    # Day 7: the statistical lens. Claude picks the checks for this kind of question; you can change them.
+    checks = st.multiselect(
+        "Statistical checks", list(CHECKS), default=[c for c in plan.checks if c in CHECKS], key=f"checks_{v}",
+        format_func=lambda c: CHECKS[c].split(" (")[0], help=term("statistical_checks"),
+        placeholder="None: no statistical checks for this question")
     st.caption("Edit, add or delete steps. Leave the tool as \"Claude decides\" if you are not sure which one fits.")
     steps = st.data_editor(
         pd.DataFrame([{"step": s.step, "tool": s.tool or CLAUDE_DECIDES} for s in plan.steps]),
@@ -953,7 +959,7 @@ def stage_plan() -> None:
     clicked = st.button("Approve plan and run the analysis", type="primary")
     try:
         candidate = AnalysisPlan(
-            question=restated.strip(), question_type=qtype, analyst_notes=notes,
+            question=restated.strip(), question_type=qtype, analyst_notes=notes, checks=checks,
             steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                    for r in records(steps) if r.get("step")])
         changed = not ss.state.plan_approved or candidate.model_dump() != ss.state.plan.model_dump()
@@ -967,7 +973,7 @@ def stage_plan() -> None:
         ss.last_additions = list(additions)
         try:
             approved = AnalysisPlan(
-                question=restated.strip(), question_type=qtype, analyst_notes=notes,
+                question=restated.strip(), question_type=qtype, analyst_notes=notes, checks=checks,
                 steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                        for r in records(steps) if r.get("step")],
             )
@@ -1057,6 +1063,8 @@ def stage_findings() -> None:
     st.caption(f"Question: {run.question}")
     if run.plan.analyst_notes:
         st.caption("Your instructions to the agent:  \n" + run.plan.analyst_notes.replace("\n", "  \n"))
+    if run.plan.checks:
+        st.caption("Statistical checks: " + ", ".join(CHECKS[c].split(" (")[0].lower() for c in run.plan.checks))
     c1, c2, c3 = st.columns(3)
     c1.metric("Tool calls", f"{len(run.tool_calls)} / {run.cap}")
     c2.metric("Cost of this analysis", f"${run.cost_usd:.4f}")
