@@ -22,6 +22,19 @@ from pydantic import BaseModel, Field
 
 Confidence = Literal["established", "likely", "not_established"]
 
+# Day 6: what kind of question it is decides how the answer is explained and charted.
+#   driver      why did X change?        -> a bridge (waterfall) from old to new, the main driver, its cause
+#   comparison  how do A, B, C compare?  -> a ranking (sorted bars)
+#   trend       how has X moved?         -> a line with its turning point called out
+#   snapshot    what does X look like?   -> the biggest parts and their shares
+QuestionType = Literal["driver", "comparison", "trend", "snapshot"]
+QUESTION_TYPES = {
+    "driver": "Why did something change? (bridge chart, main driver, cause)",
+    "comparison": "How do groups compare? (ranking)",
+    "trend": "How has something moved over time? (line, turning points)",
+    "snapshot": "What does something look like now? (biggest parts)",
+}
+
 
 class PlanStep(BaseModel):
     step: str = Field(description="One sentence: what this step finds out, e.g. 'Size the revenue change, November vs October'.")
@@ -30,6 +43,9 @@ class PlanStep(BaseModel):
 
 class AnalysisPlan(BaseModel):
     question: str = Field(description="The question restated precisely: which metric, which periods, what is compared.")
+    question_type: QuestionType = Field(default="driver", description=(
+        "driver: why did something change. comparison: how do groups compare. "
+        "trend: how has something moved over time. snapshot: what does something look like now."))
     steps: list[PlanStep] = Field(description="3 to 6 steps in the order you will take them.")
     analyst_notes: str = Field(default="", description="Leave this empty: the human reviewer fills it in.")
 
@@ -41,22 +57,32 @@ class NumberRef(BaseModel):
 
 
 class Finding(BaseModel):
-    headline: str = Field(description="One sentence a manager can read on its own.")
-    detail: str = Field(description="Two or three sentences of explanation.")
+    headline: str = Field(description=(
+        "The conclusion in one sentence a manager can repeat: the 'so what', not a description of a table. "
+        "Third person, never 'I' or 'we'."))
+    detail: str = Field(description=(
+        "Two or three sentences: the mechanism or cause, and the evidence that supports it. Do not restate "
+        "the table; add what it cannot show."))
     numbers: list[NumberRef] = Field(description="Every number used in the headline and detail, with its evidence.")
     confidence: Confidence = Field(description=(
         "established: the tool results show it directly. "
         "likely: consistent with the results, but another explanation is possible. "
         "not_established: the data cannot show it either way."
     ))
+    next_check: str = Field(default="", description=(
+        "For likely or not_established findings: the one specific check that would settle it, e.g. 'Ask the "
+        "delivery team whether DP03 changed its service in late October'. Empty if established."))
 
 
 class AnalysisResult(BaseModel):
     answer: str = Field(description="Two or three sentences that answer the question directly.")
     findings: list[Finding] = Field(description="The findings, most important first.")
-    caveats: list[str] = Field(description="Things that limit the conclusions (data gaps, small samples, cleaning choices).")
+    caveats: list[str] = Field(description=(
+        "Data notes: short neutral statements of what limits the conclusions (data gaps, small samples, cleaning "
+        "choices, a check that could not be run). Third person, e.g. 'Order counts by partner are not in the data.'"))
     not_established: list[str] = Field(description=(
-        "Parts of the question the data cannot answer, and why. Say 'I don't know' here rather than guess."
+        "Parts of the question the data cannot answer, why, and what data would answer them. Say plainly that the "
+        "data cannot show it rather than guess."
     ))
     next_questions: list[str] = Field(description="Up to three follow-up questions worth investigating.")
     unanswered: list[str] = Field(default_factory=list, description=(
@@ -66,7 +92,7 @@ class AnalysisResult(BaseModel):
 
 
 class ProvenanceIssue(BaseModel):
-    """A number in a finding that code could not trace back to a tool result."""
+    """A number in a finding that code could not trace back to a tool result (or, Day 6, a writing problem)."""
 
     finding: int          # 1-based finding number
     value: float | str

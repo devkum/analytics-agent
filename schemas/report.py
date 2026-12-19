@@ -41,6 +41,9 @@ class ChartPlan(BaseModel):
 
 class ReportDraft(BaseModel):
     title: str = Field(description="The report title, under 12 words, stating the main conclusion.")
+    key_takeaways: list[str] = Field(default_factory=list, description=(
+        "Exactly three short sentences: the three things a manager must remember, most important first. Each "
+        "could be a slide title. Placeholders allowed, no digits."))
     executive_summary: str = Field(description=(
         "3 to 5 sentences for a manager: the answer, the main drivers, what is uncertain. Write every number "
         "as a placeholder from the numbers list, e.g. {n2}. Never type a digit."
