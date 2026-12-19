@@ -132,7 +132,7 @@ def test_report_html_holds_what_was_approved(state):
     edited = proposed.model_copy(update={"recommendations": [*proposed.recommendations, "Look again in 2 weeks."]})
     path = orchestrator.approve_report(state, proposed, edited, keep=[2], charts=state.charts, cost_usd=0.0123)
     html = path.read_text(encoding="utf-8")
-    assert path.name == "report.html"
+    assert path.name == "report_1.html"   # Day 6: one file per analysis
     assert "Pune drove November&#39;s revenue drop" in html          # the title (HTML-escaped)
     assert state.report_numbers[0].display in html                 # a placeholder filled with its number
     assert "Pune lost the most revenue." in html                   # the kept finding
@@ -161,7 +161,7 @@ def test_powerpoint_export(state):
     charts = {**state.charts, 1: default_spec(1, "t1", state.analysis.results_by_id["t1"])}
     orchestrator.approve_report(state, state.report_draft, state.report_draft, keep=keep, charts=charts)
     deck = Presentation(str(state.slides_path))
-    assert state.slides_path.name == "report.pptx"
+    assert state.slides_path.name == "report_1.pptx"
     texts = lambda slide: " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
     titles = [texts(s) for s in deck.slides]
     assert "Pune drove November" in titles[0]                             # title slide: the main conclusion
@@ -183,3 +183,22 @@ def test_powerpoint_export(state):
     assert any("Where the losses came from" in t and "Where the gains came from" in t for t in titles)
     # every page but the navy title and divider slides carries a page number in the footer
     assert " 2 " in texts(deck.slides[1])
+
+
+def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: it changes the shared state
+    """Day 6: a follow-up never replaces the first analysis; findings from both make one combined report."""
+    from reports.combined import combine, build_combined
+
+    first = state.analysis
+    orchestrator.start_follow_up(state, "Why did DP03 slow down?")
+    assert state.analysis is None and state.analysis_number == 2
+    assert [a.number for a in state.analyses] == [1] and state.analyses[0].analysis is first
+    assert state.question == "Why did DP03 slow down?"
+    # pretend the follow-up ran: reuse the first run as analysis 2's results
+    state.analysis = first
+    both = orchestrator.all_analyses(state)
+    run, charts, kpis, draft, keep = combine(both, [(2, 1), (1, 1)])
+    assert keep == [1, 2] and run.result.findings[0].numbers[0].evidence.startswith("a2.")
+    assert set(run.results_by_id) >= {r.evidence for f in run.result.findings for r in f.numbers}
+    html, pptx = build_combined(state, both, [(1, 1), (2, 1)])
+    assert html.exists() and pptx.exists() and "Combined findings from 2 analyses" in html.read_text(encoding="utf-8")

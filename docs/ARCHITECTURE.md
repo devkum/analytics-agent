@@ -26,7 +26,7 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
  8. Report ─────────────── Claude writes title, summary, recommendations with {n1}
     ▼                      placeholders; code fills the numbers and checks the words
                            ◆ CHECKPOINT 4: keep or drop findings, pick charts, edit words
- 9. report.html ────────── code: Jinja2 template, charts inside, SQL appendix
+ 9. report_N.html───────── code: Jinja2 template, charts inside, SQL appendix
 ```
 
 ## Where things live

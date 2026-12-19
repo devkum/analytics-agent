@@ -1080,12 +1080,13 @@ def stage_findings() -> None:
 
     if run.result is not None and run.result.next_questions:
         st.subheader("Investigate further")
-        st.caption("Start a follow-up from one of these. It goes back to step 6 with the question filled in; this "
-                   "analysis stays in the log.")
+        st.caption("Start a follow-up from one of these. It goes back to step 6 with the question filled in. This "
+                   "analysis is kept, with its report and deck, under \"Your analyses\" on the report page.")
         for i, question in enumerate(run.result.next_questions):
             if st.button(f"Investigate: {question}", key=f"follow_{i}"):
+                orchestrator.start_follow_up(ss.state, question)   # this analysis is kept, report and all
                 ss.question = question
-                ss.state.logger.log("follow_up_started", question=question)
+                ss.report_ready = None
                 ss.stage = "ask"
                 st.rerun()
 
@@ -1194,6 +1195,56 @@ def open_dashboard() -> None:
     dashboard_dialog()
 
 
+PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+def analyses_panel() -> None:
+    """
+    Day 6: every analysis in this run (the first one and each follow-up), each with its own
+    report and deck, plus a combined report built from findings you pick across them.
+    """
+    state = ss.state
+    analyses = orchestrator.all_analyses(state)
+    if len(analyses) < 2 and not state.analyses:
+        return
+    st.subheader("Your analyses")
+    st.caption("Each analysis keeps its own findings, report and deck. Start another from \"Investigate further\" "
+               "on the findings page; nothing here is replaced.")
+    for a in analyses:
+        current = a.number == state.analysis_number and a.analysis is state.analysis
+        stale = a.note or ("built on earlier cleaning" if a.cleaning_version != state.cleaning_version else "")
+        with st.container(border=True):
+            st.markdown(f"**Analysis {a.number}{' (current)' if current else ''}:** {a.question}  \n"
+                        f"{len(a.analysis.result.findings)} findings"
+                        + (f" · _{stale}_" if stale else ""))
+            c1, c2, _ = st.columns([1, 1, 2])
+            if a.report_path is not None and a.report_path.exists():
+                c1.download_button("Report (HTML)", data=a.report_path.read_bytes(), key=f"ra_{a.number}",
+                                   file_name=f"report_{state.run_id}_analysis_{a.number}.html", mime="text/html")
+            else:
+                c1.caption("No report built for this one.")
+            if a.slides_path is not None and a.slides_path.exists():
+                c2.download_button("Deck (.pptx)", data=a.slides_path.read_bytes(), key=f"sa_{a.number}",
+                                   file_name=f"report_{state.run_id}_analysis_{a.number}.pptx", mime=PPTX_MIME)
+
+    with st.expander("Build a combined report from findings in several analyses"):
+        st.caption("Pick findings from any analysis. The combined report and deck use them exactly as approved, "
+                   "with their charts, tables and summaries. No new AI text, so no cost and nothing new to check.")
+        options = {f"Analysis {a.number}, finding {n}: {f.headline}": (a.number, n)
+                   for a in analyses for n, f in enumerate(a.analysis.result.findings, start=1)}
+        picked = st.multiselect("Findings, in the order they should appear", list(options), key="combined_picks")
+        if st.button("Build the combined report", disabled=not picked):
+            from reports.combined import build_combined
+            state.combined_paths = build_combined(state, analyses, [options[p] for p in picked])
+        if state.combined_paths and all(p.exists() for p in state.combined_paths):
+            html, pptx = state.combined_paths
+            k1, k2, _ = st.columns([1, 1, 2])
+            k1.download_button("Combined report (HTML)", data=html.read_bytes(), mime="text/html",
+                               file_name=f"combined_report_{state.run_id}.html")
+            k2.download_button("Combined deck (.pptx)", data=pptx.read_bytes(), mime=PPTX_MIME,
+                               file_name=f"combined_report_{state.run_id}.pptx")
+
+
 def stage_report() -> None:
     state, v = ss.state, ss.version
     run = state.analysis
@@ -1271,6 +1322,8 @@ def stage_report() -> None:
         if d3.button("📊 Open dashboard", help="Explore the clean data (KPIs, trends, breakdowns, filters) while you "
                                               "read the report. Built by code, no AI cost."):
             open_dashboard()
+
+    analyses_panel()
 
     ask_claude_box("Checkpoint 4: the report", report_page_text())
 
