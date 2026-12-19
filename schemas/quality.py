@@ -31,6 +31,11 @@ class DQIssue(BaseModel):
     # are built from it. None for exact duplicate rows, which no single condition can pick out.
     row_condition: str | None = None
     key_column: str | None = None   # for duplicate_keys: the id column that repeats
+    # Day 6: Claude's recommended action for this issue (you still decide), checked by code
+    # against the actions that make sense for it (core/issue_actions.actions_for).
+    recommended_action: str = ""        # leave | exclude | flag | fill, or "" if none
+    recommended_value: str = ""         # for fill: the default value Claude suggests
+    recommendation_reason: str = ""
 
 
 class DQReport(BaseModel):
@@ -62,6 +67,12 @@ class DateOrderRule(BaseModel):
 class IssueExplanation(BaseModel):
     issue_number: int = Field(description="The number of the issue in the list you were given.")
     explanation: str = Field(description="One or two sentences: what this means for the business and for analysis.")
+    recommended_action: Literal["leave", "exclude", "flag", "fill"] = Field(default="leave", description=(
+        "What you recommend doing with the affected rows. leave: valid data or too small to matter. exclude: drop "
+        "the rows (for duplicates: keep one copy). flag: keep them but add a true/false column marking them. "
+        "fill: put a default value in empty cells (only for empty values)."))
+    fill_value: str = Field(default="", description="Only for fill: the default to use, e.g. 'Unknown'.")
+    action_reason: str = Field(default="", description="One short sentence: why this action, and its trade-off.")
 
 
 class IssueExplanations(BaseModel):
