@@ -35,7 +35,7 @@ def brief(analyses: list) -> str:
     return "\n\n".join(parts)
 
 
-def plan_problems(plan: StoryPlan, analyses: list) -> list[str]:
+def plan_problems(plan: StoryPlan, analyses: list, check_digits: bool = True) -> list[str]:
     """Everything wrong with a plan, in words Claude (and you) can act on. Empty means it is usable."""
     exists = {(a.number, n) for a in analyses for n in range(1, len(a.analysis.result.findings) + 1)}
     problems, seen = [], {}
@@ -54,21 +54,22 @@ def plan_problems(plan: StoryPlan, analyses: list) -> list[str]:
         problems.append("The story has no findings.")
     if plan.main_analysis not in {a.number for a in analyses}:
         problems.append(f"Main analysis {plan.main_analysis} does not exist.")
-    texts = [plan.title, plan.summary, *[i.link for g in plan.groups for i in g.items]]
+    texts = [plan.title, plan.summary, *[i.link for g in plan.groups for i in g.items]] if check_digits else []
     for t in texts:
         for written, _, _ in text_numbers(t):
             problems.append(f"'{written}' is a typed number in '{t[:60]}'. Write it without digits.")
     return problems
 
 
-def propose_story(analyses: list, llm, logger=None) -> tuple[StoryPlan | None, list[str]]:
+def propose_story(analyses: list, llm, logger=None, model: str | None = None) -> tuple[StoryPlan | None, list[str]]:
     """Returns (plan, problems). plan is None when even the retry failed; then use the manual order."""
     prompt = brief(analyses)
-    plan = llm.ask(stage="story", system=load_prompt("story"), prompt=prompt, output_schema=StoryPlan)
+    extra = {"model": model} if model else {}   # the sidebar model: judging a storyline benefits from Sonnet
+    plan = llm.ask(stage="story", system=load_prompt("story"), prompt=prompt, output_schema=StoryPlan, **extra)
     problems = plan_problems(plan, analyses)
     if problems:
         retry = prompt + "\n\nYour previous plan had these problems. Fix all of them:\n- " + "\n- ".join(problems)
-        plan = llm.ask(stage="story", system=load_prompt("story"), prompt=retry, output_schema=StoryPlan)
+        plan = llm.ask(stage="story", system=load_prompt("story"), prompt=retry, output_schema=StoryPlan, **extra)
         problems = plan_problems(plan, analyses)
     if logger is not None:
         logger.log("story_proposed", plan=plan.model_dump(), problems=problems)

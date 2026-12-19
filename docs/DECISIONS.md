@@ -351,3 +351,19 @@ and why. These double as interview answers.
   palette and font through its theme file, plus a little CSS on stable hooks only.
 - **Why:** a single page of bare charts didn't say anything; heavy CSS would break on
   Streamlit updates.
+
+## D43. Claude can propose the combined report's storyline; you approve it
+- **Chose:** two ways to combine analyses: pick the order yourself, or let Claude propose
+  a storyline (main question, one story or separate topics, order, a role and a lead-in
+  per finding, what to leave out and why). Code checks the plan (every finding exists, used
+  once, none missed, no typed numbers) with one retry; you edit and approve it before the
+  report is built. Left-out findings appear as "Also checked" in the data notes. Separate
+  topics become an Overview tab plus a tab per topic, and a divider slide per topic.
+- **Why:** a combined report should read as one story, not stapled pages; but deciding
+  what the story is stays with the reviewer, as at every other checkpoint.
+
+## D44. The deck follows the reviewer's case-study style
+- **Chose:** Space Grotesk titles and Inter text, one size scale, warm paper background,
+  navy and one orange, small orange labels over titles, white and dark cards. Text heights
+  are estimated so blocks never overlap; positions are whole EMUs.
+- **Why:** the first deck had overlaps, a table off the margin and inconsistent sizes.
