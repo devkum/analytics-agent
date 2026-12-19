@@ -15,6 +15,7 @@ it (-8.69M, 9,203, -6.3%), using one formatter (core/formatting.py).
 Analogy: the exact values stay in the cells; this is the cell formatting.
 """
 
+import re
 from dataclasses import dataclass, field
 from html import escape
 
@@ -496,10 +497,15 @@ def pivot_table(cid: str, r: ToolResult, context) -> SummaryTable | None:
         tb = sum(cells[k].get(b) or 0 for k in cells)
         out.append(["Total", format_value(ta, unit), format_value(tb, unit), format_change(tb - ta, unit),
                     format_change(pct_change(ta, tb), "percent")])
-    header = [label(category), value_text(a), value_text(b), "Change", "% change"]
+    grain = "week" if "week" in period.lower() else "month" if "month" in period.lower() else "date"
+    header = [label(category)] + [format_period(x[:10], grain) if ISO_DATE.match(x) else value_text(x) for x in (a, b)] \
+        + ["Change", "% change"]
     title = r.args.get("title") or f"{label(measure)} by {words(category)}"
     return SummaryTable(title=title, header=header, rows=out, numeric=[False, True, True, True, True],
                         sources=[cid], note=f"{label(measure)}.")
+
+
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]00:00(:00)?)?$")
 
 
 def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
@@ -531,6 +537,15 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
     if r.tool == "trend":
         for row in formatted:
             row["period"] = format_period(row.get("period", ""), r.args.get("grain", ""))
+    if r.tool not in ("trend", "top_n"):   # dates from a query read as people say them: '5–11 Oct 2026'
+        for i, k in enumerate(keys):
+            grain = "week" if "week" in k.lower() else "month" if "month" in k.lower() else "date"
+            if any(ISO_DATE.match(str(row.get(k, ""))) for row in formatted):
+                for row in formatted:
+                    if ISO_DATE.match(str(row.get(k, ""))):
+                        row[k] = format_period(str(row[k])[:10], grain)
+                if grain == "week":
+                    header[i] = re.sub(r"\s*(start|starting|begin|beginning)$", "", header[i], flags=re.I) or "Week"
     rows = [[value_text(row.get(k, "")) for k in keys] for row in formatted]
     numeric = [any(isinstance(x.get(k), (int, float)) and not isinstance(x.get(k), bool) for x in shown) for k in keys]
     note = f"Showing {len(shown)} of {r.row_count} rows." if r.row_count > len(shown) else ""

@@ -155,3 +155,20 @@ def test_long_custom_query_result_is_pivoted_and_readable():
     assert t.title == "Pune orders by status"
     assert t.header == ["Status", "Before 1 Nov 2026", "From 1 Nov 2026", "Change", "% change"]
     assert t.rows[0] == ["Delivered", "114", "64", "-50", "-43.9%"] and t.rows[-1][0] == "Total"
+
+
+def test_query_dates_read_as_weeks_and_numbers_in_text_are_tidied():
+    """Day 6 review: '2026-10-05' under 'Week start' reads '5–11 Oct 2026'; Claude's '3389' reads '3,389'."""
+    from tools.base import ToolResult
+    from dashboard.tables import list_table
+    from core.formatting import tidy_numbers
+    rows = [dict(account_group=g, week_start=w, active_user_weeks=n, sessions=n * 3)
+            for g, w, n in [("Cohort", "2026-10-05", 3485), ("Retained", "2026-10-05", 3712),
+                            ("Cohort", "2026-10-26", 1473), ("Retained", "2026-10-26", 3719)]]
+    r = ToolResult(tool="run_sql", args={"title": "Weekly usage"}, rows=rows, row_count=4,
+                   columns=["account_group", "week_start", "active_user_weeks", "sessions"])
+    t = list_table("t8", r, None)
+    assert t.header[1] == "Week"
+    assert t.rows[0][1] == "5–11 Oct 2026" and t.rows[2][1] == "26 Oct – 1 Nov 2026"
+    assert tidy_numbers("fell from 3389 to 1641 in 2026; 95.36% via DP03 on 2026-10-05, 1,234 kept") == \
+        "fell from 3,389 to 1,641 in 2026; 95.4% via DP03 on 2026-10-05, 1,234 kept"

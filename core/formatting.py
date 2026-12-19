@@ -117,3 +117,21 @@ def format_pts(value) -> str:
     "Pune's effect on total revenue: -9.9%", which is the same number without the jargon.)
     """
     return format_change(value, "pts")
+
+
+def tidy_numbers(text: str) -> str:
+    """
+    Numbers in Claude's own sentences, written the way the rest of the report writes them:
+    '3389' -> '3,389', '11575' -> '11,575', '95.36%' -> '95.4%'. Years (2026), dates (2026-10-05),
+    codes (DP03) and numbers that already have commas are left alone.
+    """
+    import re
+
+    def commas(m):
+        digits = m.group(0)
+        if len(digits) == 4 and 1900 <= int(digits) <= 2100:
+            return digits   # a year
+        return f"{int(digits):,}"
+
+    text = re.sub(r"(?<![\w.,\-/:])\d{4,}(?![\w,\-/:]|\.\d)", commas, text or "")
+    return re.sub(r"(?<![\w.])(\d+\.\d{2,})(?=\s?%)", lambda m: f"{float(m.group(1)):.1f}", text)
