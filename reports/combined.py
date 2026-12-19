@@ -166,6 +166,22 @@ def combine_story(analyses: list, plan, items: list | None = None, title: str = 
     return run, charts, kpis, draft, keep, sections or [("", "", keep)]
 
 
+def tabs_by_analysis(plan, analyses: list):
+    """
+    Separate topics with only one group (Claude saw one story, you chose tabs): one tab per analysis instead,
+    so choosing tabs always gives tabs.
+    """
+    groups = [g for g in plan.groups if g.items]
+    if plan.relationship != "separate_topics" or len(groups) != 1:
+        return plan
+    from schemas.story import StoryGroup
+    by_number = {a.number: a for a in analyses}
+    order = list(dict.fromkeys(i.analysis for i in groups[0].items))
+    regrouped = [StoryGroup(topic=f"Analysis {n}", question=by_number[n].question,
+                            items=[i for i in groups[0].items if i.analysis == n]) for n in order]
+    return plan.model_copy(update={"groups": regrouped})
+
+
 def tabbed_html(plan, pages: list[tuple[str, str]], also: list[str], headlines: dict[str, list[str]]) -> str:
     """
     Separate topics: one page with an Overview tab and a tab per topic, like a BI report. Each topic tab
@@ -214,6 +230,7 @@ def build_story(state, analyses: list, plan) -> tuple[Path, Path]:
 
     folder = state.logger.path.parent
     by = "the reviewer (storyline proposed by Claude, approved by the reviewer)"
+    plan = tabs_by_analysis(plan, analyses)
     run, charts, kpis, draft, keep, sections = combine_story(analyses, plan)
     view = copy.copy(state)
     view.analysis, view.charts, view.kpis = run, charts, kpis

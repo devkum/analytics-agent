@@ -246,6 +246,18 @@ def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: 
     from pptx import Presentation
     slides = [" ".join(sh.text_frame.text for sh in sl.shapes if sh.has_text_frame) for sl in Presentation(str(pptx)).slides]
     assert sum("TOPIC" in t for t in slides) == 2
+    # Tabs chosen but Claude made one group: one tab per analysis.
+    from reports.combined import tabs_by_analysis
+    regrouped = tabs_by_analysis(StoryPlan(**{**good, "relationship": "separate_topics"}), both)
+    assert [g.topic for g in regrouped.groups] == ["Analysis 1", "Analysis 2"]
+    # 'Update the story': Claude must use exactly the reviewer's picks.
+    from agents.story_agent import revise_story
+    picks = [(1, 1), (2, 2), (1, 2)]
+    revised = {**good, "groups": [{"topic": "Revenue decline", "question": "Why?", "items": [
+        *items, {"analysis": 1, "finding": 2, "role": "follow_up", "link": "Then the mix."}]}],
+        "dropped": [d for d in dropped if (d["analysis"], d["finding"]) != (1, 2)]}
+    new, problems = revise_story(both, StoryPlan(**good), picks, FakeLLM([good, revised]))   # first ignores picks
+    assert problems == [] and len(new.groups[0].items) == 3
     # Switching back to analysis 1 saves analysis 2 first; numbers are never reused.
     orchestrator.switch_to(state, 1)
     assert state.analysis_number == 1 and [a.number for a in state.analyses] == [2]
