@@ -38,6 +38,7 @@ download a sharp PNG named after the chart.
 import plotly.graph_objects as go
 
 from core.formatting import format_change, format_period, format_value
+from core.naming import label, words
 from schemas.context import DatasetContext
 from schemas.report import ChartSpec
 from tools.base import ToolResult
@@ -75,10 +76,10 @@ def default_spec(finding: int, call_id: str, result: ToolResult, question_type: 
     if result.error or not result.rows:
         return None
     m = humanize_name(result.args.get("metric", ""))
-    dim = humanize_name(str(result.args.get("dimension", "")).split(".")[-1]).lower()
+    dim = words(str(result.args.get("dimension", "")).split(".")[-1])
     a, b = format_period(result.args.get("period_a", "")), format_period(result.args.get("period_b", ""))
     breakdown = (("bar", "segment", ["value_b"], f"{m} by {dim}, {b}") if question_type in ("comparison", "snapshot")
-                 else ("waterfall", "segment", ["change"], f"What moved {m.lower()} from {a} to {b}"))
+                 else ("waterfall", "segment", ["change"], f"What moved {words(result.args.get('metric', ''))} from {a} to {b}"))
     choices = {
         "compare_periods": ("bar", "period", ["value"], f"{m}: {a} vs {b}"),
         "breakdown_by": breakdown,
@@ -86,7 +87,7 @@ def default_spec(finding: int, call_id: str, result: ToolResult, question_type: 
                              f"{humanize_name(result.args.get('total_metric', ''))}: volume vs value, {a} to {b}"),
         "trend": ("line", "period", ["value"], f"{m} per {result.args.get('grain')}"),
         "distribution": ("bar", "from", ["row_count"], f"Spread of {result.args.get('column')}"),
-        "top_n": ("bar", "segment", ["value"], f"{result.args.get('order', 'top').title()} {dim} by {m.lower()}"),
+        "top_n": ("bar", "segment", ["value"], f"{result.args.get('order', 'top').title()} {dim} by {words(result.args.get('metric', ''))}"),
     }
     chart_type, x, y, title = choices.get(result.tool, ("table", result.columns[0], [], f"Result of {call_id}"))
     if not all(c in result.columns for c in [x, *y]):
@@ -95,9 +96,8 @@ def default_spec(finding: int, call_id: str, result: ToolResult, question_type: 
 
 
 def humanize_name(name: str) -> str:
-    """avg_order_value -> Avg order value."""
-    text = str(name).replace("_", " ").strip()
-    return text[:1].upper() + text[1:]
+    """avg_order_value -> Avg order value, mrr -> MRR (see core/naming.py)."""
+    return label(name)
 
 
 def is_number(v) -> bool:
@@ -180,8 +180,8 @@ def bridge(spec: ChartSpec, result: ToolResult) -> list[dict]:
     steps = [(str(r.get(spec.x)), r.get(col) or 0) for r in rows]
     if result.tool == "decompose_metric":
         count, total = result.args.get("count_metric", ""), result.args.get("total_metric", "")
-        noun = count.replace("_count", "").replace("count_", "").replace("_", " ") or "row"
-        names = [f"Volume<br>(number of {noun}s)", f"Value<br>({total.replace('_', ' ')} per {noun})"]
+        noun = words(count.replace("_count", "").replace("count_", "")) or "row"
+        names = [f"Volume<br>(number of {noun}s)", f"Value<br>({words(total)} per {noun})"]
         steps = [(names[i] if i < 2 else label, v) for i, (label, v) in enumerate(steps)]
     elif len(steps) > BRIDGE_DRIVERS + 1:
         rest = steps[BRIDGE_DRIVERS:]

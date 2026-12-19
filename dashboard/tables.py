@@ -18,6 +18,7 @@ Analogy: the exact values stay in the cells; this is the cell formatting.
 from dataclasses import dataclass, field
 from html import escape
 
+from core.naming import is_abbreviation, label, learn, words
 from core.formatting import format_change, format_period, format_pts, format_value
 from schemas.context import DatasetContext
 from tools.base import ToolResult, pct_change
@@ -105,9 +106,8 @@ class SummaryTable:
 
 
 def humanize(name: str) -> str:
-    """avg_order_value -> Avg order value."""
-    text = name.replace("_", " ").strip()
-    return text[:1].upper() + text[1:]
+    """avg_order_value -> Avg order value, mrr -> MRR (abbreviations stay in capitals, see core/naming.py)."""
+    return label(name)
 
 
 def count_noun(count_metric: str) -> str:
@@ -183,14 +183,14 @@ def decompose_driver(result: ToolResult, context) -> str:
         return ""
     count_metric, total_metric = result.args.get("count_metric", ""), result.args.get("total_metric", "")
     noun = count_noun(count_metric)
-    per = f"{humanize(total_metric).lower()} per {noun.rstrip('s')}"
+    per = f"{words(total_metric)} per {noun.rstrip('s')}"
     fewer = "fewer" if (rows[0]["value_b"] or 0) < (rows[0]["value_a"] or 0) else "more"
     lower = "a lower" if (rows[1]["value_b"] or 0) < (rows[1]["value_a"] or 0) else "a higher"
     c_pts, a_pts = s.get("count_effect_pts"), s.get("average_effect_pts")
     joiner = " and " if (c_pts or 0) * (a_pts or 0) >= 0 else ", while "
     text = (f"{humanize(total_metric)} {moved(s.get('pct_change'))}: {fewer} {noun} {effect_phrase(c_pts)}"
             f"{joiner}{lower} {per} {effect_phrase(a_pts)}.")
-    return scope(result) + (text[0].lower() + text[1:] if scope(result) else text)
+    return scope(result) + (lower_first(text) if scope(result) else text)
 
 
 def comparison_table(ids: list[str], results: dict[str, ToolResult], context) -> SummaryTable | None:
@@ -227,9 +227,17 @@ def comparison_table(ids: list[str], results: dict[str, ToolResult], context) ->
                         numeric=[False, True, True, True, True], driver=driver, sources=sources)
 
 
+def lower_first(text: str) -> str:
+    """'Revenue fell' -> 'revenue fell' after 'Within Pune, ', but 'MRR fell' stays 'MRR fell'."""
+    first = text.split(" ", 1)[0]
+    return text if is_abbreviation(first.strip(".,;:")) else text[:1].lower() + text[1:]
+
+
 def plural(dim: str) -> str:
     """'city' -> 'cities', 'category' -> 'categories', 'delivery partner' -> 'delivery partners'."""
-    dim = dim.lower()
+    dim = words(dim)
+    if dim.split()[-1:] and is_abbreviation(dim.split()[-1]):
+        return dim + "s"   # SKU -> SKUs
     if dim.endswith("y") and not dim.endswith(("ay", "ey", "oy", "uy")):
         return dim[:-1] + "ies"
     return dim if dim.endswith("s") else dim + "s"
@@ -249,17 +257,17 @@ def breakdown_driver(r: ToolResult, context) -> str:
         return ""
     unit = metric_unit(r, context)
     metric = humanize(r.args["metric"])
-    dim = humanize(r.args["dimension"].split(".")[-1]).lower()
+    dim = words(r.args["dimension"].split(".")[-1])
     if s.get("top_contribution_pts") is None:   # not additive (an average): name the biggest mover only
         top = r.rows[0]
-        return f"{scope(r)}{metric.lower() if scope(r) else metric} moved most in {top['segment']} ({format_change(top['pct_change'], 'percent')})."
+        return f"{scope(r)}{words(r.args['metric']) if scope(r) else metric} moved most in {top['segment']} ({format_change(top['pct_change'], 'percent')})."
     total = s.get("total_pct_change")
     lead = f"{metric} {moved(total)}"
     if s.get("total_change"):
         lead += f" ({format_change(s['total_change'], unit)})"
     lead += "."
     if scope(r):
-        lead = scope(r) + lead[0].lower() + lead[1:]
+        lead = scope(r) + lower_first(lead)
     if s.get("segments") == 1:
         return f"{lead} All of it sits in {s['top_segment']}, the only {dim} in this slice of the data."
 
@@ -268,7 +276,7 @@ def breakdown_driver(r: ToolResult, context) -> str:
     rows = [row for row in r.rows if row.get(f"share_of_{side}_pct") is not None]
     if not rows:
         return lead
-    word = metric.lower()
+    word = words(r.args["metric"])
     first = rows[0]
     if len(rows) == 1:
         text = f"{lead} All of the {word} {'lost' if fell else 'gained'} came from {first['segment']}"
@@ -302,7 +310,7 @@ def breakdown_driver(r: ToolResult, context) -> str:
 
 
 def other_label(n: int, dim: str) -> str:
-    return f"Other ({n} {plural(dim.lower()) if n != 1 else dim.lower()})"
+    return f"Other ({n} {plural(dim) if n != 1 else words(dim)})"
 
 
 def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
@@ -340,7 +348,7 @@ def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
     if effect:
         note = ("Effect on total = each segment's change as a % of the starting total, so the rows add up to the "
                 "total % change.")
-    title = f"{humanize(r.args['metric'])} by {dim.lower()}" + (f" ({r.summary['filter']})" if r.summary.get("filter") else "")
+    title = f"{humanize(r.args['metric'])} by {words(r.args['dimension'].split('.')[-1])}" + (f" ({r.summary['filter']})" if r.summary.get("filter") else "")
     return SummaryTable(title=title, header=header, rows=rows, numeric=[False] + [True] * (len(header) - 1),
                         driver=breakdown_driver(r, context), note=note, sources=[cid])
 
@@ -376,13 +384,74 @@ def split_table(cid: str, r: ToolResult, context, side: str) -> SummaryTable | N
     a, b = period_labels(r.args["period_a"], r.args["period_b"])
     return SummaryTable(title=f"Where the {side} came from", header=[dim, "Change", f"Share of {side}"],
                         rows=rows, numeric=[False, True, True], sources=[cid], kind=side,
-                        note=f"{plural(dim.lower()).capitalize()} whose {humanize(r.args['metric']).lower()} "
-                             f"{'fell' if side == 'losses' else 'grew'}, {a} to {b}; share of all {humanize(r.args['metric']).lower()} {word}.")
+                        note=f"{label(plural(words(r.args['dimension'].split('.')[-1])))} whose {words(r.args['metric'])} "
+                             f"{'fell' if side == 'losses' else 'grew'}, {a} to {b}; share of all {words(r.args['metric'])} {word}.")
+
+
+SUMMARY_FROM = 6   # a trend with more points than this gets a summary table, not a list
+
+
+def trend_table(cid: str, r: ToolResult, context) -> SummaryTable | None:
+    """
+    A trend as the three or four rows a reader wants, not a list of near-identical numbers:
+                      Week                   Sessions   Change
+      Start           5–11 Oct 2026          194K
+      Biggest move    19–25 Oct 2026         183K       -5.7% vs week before
+      Latest          30 Nov – 6 Dec 2026    182K       -6.2% vs start
+    Peak and low are added when they are not already the start or the latest.
+    The chart above it shows every period.
+    """
+    s = r.summary
+    if not s.get("first_period") or not s.get("biggest_move_period"):
+        return None
+    partial = set(s.get("partial_periods_left_out", []))
+    points = [row for row in r.rows if row.get("period") not in partial and is_number(row.get("value"))]
+    if len(points) <= SUMMARY_FROM:
+        return None
+    unit, g = metric_unit(r, context), r.args.get("grain", "")
+    value_of = {str(row["period"]): row["value"] for row in points}
+    start = s["first_value"]
+    picks = [("Start", s["first_period"], "")]
+    for name, period in (("Peak", s.get("peak_period")), ("Low", s.get("low_period"))):
+        if period and str(period) not in (str(s["first_period"]), str(s["last_period"])):
+            picks.append((name, period, "start"))
+    picks.append(("Biggest move", s["biggest_move_period"], "previous"))
+    picks.append(("Latest", s["last_period"], "start"))
+    order = {str(row["period"]): i for i, row in enumerate(points)}
+    merged: dict[str, list] = {}
+    for name, period, against in picks:
+        key = str(period)
+        if key in merged:
+            merged[key][0] += f" ({name.lower()})"
+            if against == "previous":
+                merged[key][2] = "previous"
+            continue
+        merged[key] = [name, period, against]
+    grain_word = {"week": "week", "day": "day", "month": "month"}.get(g, "period")
+    rows = []
+    for key in sorted(merged, key=lambda k: order.get(k, 0)):
+        name, period, against = merged[key]
+        value = value_of.get(key)
+        if against == "previous":
+            change = f"{format_change(s.get('biggest_move_pct'), 'percent')} vs {grain_word} before"
+        elif against == "start":
+            change = f"{format_change(pct_change(start, value), 'percent')} vs start"
+        else:
+            change = ""
+        rows.append([name, format_period(period, g), format_value(value, unit), change])
+    header = ["", label(grain_word), humanize(r.args["metric"]), "Change"]
+    return SummaryTable(title=f"{humanize(r.args['metric'])} per {grain_word}", header=header, rows=rows,
+                        numeric=[False, False, True, True], sources=[cid], driver=list_driver(r, context),
+                        note=f"Every {grain_word} is in the chart."
+                             + (" Part-covered periods at the edges are left out." if partial else ""))
 
 
 def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
     """Any other result: its first rows with numbers formatted (trend, top_n, run_sql, ...)."""
     if r.tool == "trend":
+        summary = trend_table(cid, r, context)
+        if summary:
+            return summary
         header, keys = ["Period", humanize(r.args["metric"])], ["period", "value"]
         title = f"{humanize(r.args['metric'])} per {r.args.get('grain', 'period')}"
     elif r.tool == "top_n":
@@ -390,7 +459,7 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
         if "share_pct" in r.columns:
             header, keys = header + ["Share of total"], keys + ["share_pct"]
         title = (f"{r.args.get('order', 'top').title()} {plural(humanize(r.args['dimension'].split('.')[-1]))} by "
-                 f"{humanize(r.args['metric']).lower()}, {format_period(r.args.get('period', ''))}")
+                 f"{words(r.args['metric'])}, {format_period(r.args.get('period', ''))}")
     else:
         keys = [c for c in r.columns if c not in ("small_sample",)][:6]
         header, title = [humanize(k) for k in keys], f"Result of {cid}"
@@ -418,19 +487,22 @@ def list_driver(r: ToolResult, context) -> str:
     unit = metric_unit(r, context)
     if r.tool == "trend" and s.get("peak_period"):
         g = r.args.get("grain", "")
-        text = (f"{humanize(r.args['metric'])} peaked in {format_period(s['peak_period'], g)} "
-                f"({format_value(s['peak_value'], unit)}); the biggest move was in "
-                f"{format_period(s['biggest_move_period'], g)} ({format_change(s['biggest_move'], unit)}"
-                + (f", {format_change(s['biggest_move_pct'], 'percent')}" if s.get("biggest_move_pct") is not None else "")
-                + ").").replace("in w/c ", "in the week of ")
-        if s.get("partial_periods_left_out"):
-            text += " Part-covered periods at the edges are left out of this comparison."
-        return scope(r) + (text[0].lower() + text[1:] if scope(r) else text)
+        week = "the week of " if g == "week" else ""
+        text = f"{humanize(r.args['metric'])} {moved(s.get('overall_pct_change'))}"
+        if s.get("first_period") and s.get("last_period"):
+            text += f" between {format_period(s['first_period'], g)} and {format_period(s['last_period'], g)}"
+        text += (f". The biggest move came in {week}{format_period(s['biggest_move_period'], g)} "
+                 f"({format_change(s['biggest_move'], unit)}"
+                 + (f", {format_change(s['biggest_move_pct'], 'percent')}" if s.get("biggest_move_pct") is not None else "")
+                 + ").")
+        if str(s["peak_period"]) not in (str(s.get("first_period")), str(s.get("last_period"))):
+            text += f" It peaked at {format_value(s['peak_value'], unit)} in {week}{format_period(s['peak_period'], g)}."
+        return scope(r) + (lower_first(text) if scope(r) else text)
     if r.tool == "top_n" and s.get("shown_share_pct") is not None and r.rows:
-        dim = humanize(r.args["dimension"].split(".")[-1]).lower()
+        dim = words(r.args["dimension"].split(".")[-1])
         first = r.rows[0]
         return (f"{first['segment']} is the largest at {format_value(first.get('share_pct'), 'percent')} of "
-                f"{humanize(r.args['metric']).lower()}; the {len(r.rows)} {plural(dim)} shown make up "
+                f"{words(r.args['metric'])}; the {len(r.rows)} {plural(dim)} shown make up "
                 f"{format_value(s['shown_share_pct'], 'percent')}.")
     return ""
 
@@ -441,6 +513,7 @@ def finding_tables(finding, results: dict[str, ToolResult], context=None) -> lis
     count-versus-average driver line) and the biggest segment breakdown. A
     finding that cites neither gets one table of its first cited result.
     """
+    learn(context)
     ids = [cid for cid in cited_ids(finding) if cid in results and not results[cid].error and results[cid].rows]
     tables = []
     comparison = comparison_table(ids, results, context)

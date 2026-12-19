@@ -343,7 +343,8 @@ def turning_points(rows: list[dict]) -> dict:
     first, last = points[0]["value"], points[-1]["value"]
     return {"peak_period": peak["period"], "peak_value": peak["value"], "low_period": low["period"],
             "low_value": low["value"], "biggest_move_period": biggest[0], "biggest_move": round(biggest[1], 4),
-            "biggest_move_pct": biggest[2], "first_value": first, "last_value": last,
+            "biggest_move_pct": biggest[2], "first_period": points[0]["period"], "first_value": first,
+            "last_period": points[-1]["period"], "last_value": last,
             "overall_pct_change": pct_change(first, last),
             **({"partial_periods_left_out": partial} if partial else {})}
 

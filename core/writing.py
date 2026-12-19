@@ -11,6 +11,7 @@ wrote it, not a chatbot:
     came from Pune" (share of losses) or "Pune cut revenue by 9.9%" (effect on
     the total) instead
   - no "pts" shorthand, and no double negatives ("fell -6.4%")
+  - abbreviations in capitals: MRR, never "Mrr" or "mrr" (core/naming.py)
   - none of the filler phrases that make text sound machine-written
 
 style_problems() returns one plain sentence per problem. The analytics agent
@@ -22,6 +23,8 @@ Analogy: the style guide an editor checks a board paper against before it goes o
 """
 
 import re
+
+from core.naming import wrong_case
 
 FIRST_PERSON = re.compile(r"\b(I|I'm|I've|I'd|I'll|me|my|mine|myself|we|we're|we've|our|us)\b")
 SHARE_OF_CHANGE = re.compile(r"\d[\d.,]*\s?%\s+of\s+the\s+(?:net\s+|total\s+|overall\s+)?(?:change|drop|decline|fall|"
@@ -52,6 +55,8 @@ def style_problems(text: str) -> list[str]:
                         f"'Pune cut revenue by 9.9%' (for a change in a rate, write 'percentage points' in full).")
     for m in DOUBLE_NEGATIVE.finditer(text):
         problems.append(f"'{m.group(0)}' is a double negative. Drop the minus sign after a word like 'fell'.")
+    for word in wrong_case(text):
+        problems.append(f"'{word}' is an abbreviation: write it in capitals ({word.upper()}).")
     lowered = text.lower()
     for phrase in FILLER:
         if phrase in lowered:
