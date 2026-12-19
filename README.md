@@ -27,16 +27,10 @@ management report. The AI explains and chooses; code calculates and checks.
 
 <!-- Screenshots: add docs/screenshots/*.png after your first live run (see the Day 4 guide). -->
 
-## How much the AI decides
+## Human-led by design
 
-| Level | Who decides | In this project |
-|---|---|---|
-| L1, autonomous | the agent, no approval | reading data: profiling, aggregations, guarded SELECT queries, choosing the next tool |
-| L2, approval required | the agent proposes, you approve | anything that changes data (cleaning), metric definitions, the analysis plan, the report |
-| L3, human-led | you | ambiguous business definitions and the final conclusions that go to management |
-
-In code this is one rule: actions that only read data run on their own; anything that
-changes data, or goes to management, waits at a checkpoint.
+The agent reads the data and proposes; you decide. Nothing changes the data or reaches a report
+without your approval at one of the checkpoints (semantic layer, cleaning, analysis plan, report).
 
 ## Quick start
 
