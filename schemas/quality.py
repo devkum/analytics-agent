@@ -26,6 +26,11 @@ class DQIssue(BaseModel):
     example_values: list[Any] = []
     description: str           # plain-English summary written by code
     explanation: str = ""      # business meaning, filled in by the AI on Day 2
+    # Day 5: a SQL condition, written by code, that is TRUE for exactly the affected rows.
+    # The table is called t, e.g. 't."city" IS NULL'. The in-app actions (exclude, flag)
+    # are built from it. None for exact duplicate rows, which no single condition can pick out.
+    row_condition: str | None = None
+    key_column: str | None = None   # for duplicate_keys: the id column that repeats
 
 
 class DQReport(BaseModel):

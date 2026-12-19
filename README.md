@@ -4,7 +4,12 @@ Upload raw CSVs from any business, ask a question in plain English, and get back
 a validated dataset, the SQL behind every number, a data quality report, and a
 management report. The AI explains and chooses; code calculates and checks.
 
-> Status: **Day 4 of the build: the pipeline runs end to end.** Upload CSVs, review
+> Status: **Day 5 of the build: review controls and exports.** Every quality issue gets
+> an action you pick, metrics can be defined in plain English, an Ask Claude box and info
+> icons help at each checkpoint, finished steps are clickable in the sidebar, and the
+> results export to PowerPoint and to an offline dashboard with filters.
+>
+> Day 4: **the pipeline runs end to end.** Upload CSVs, review
 > the semantic layer and the cleaning, ask a question, approve the plan, and the
 > analytics agent hands in findings in which every number is traced to a tool result.
 > Claude then picks a chart per finding (code checks and draws it), drafts the report
@@ -49,7 +54,7 @@ streamlit run app.py
 python run_day2.py
 # Day 3: the whole pipeline plus one question to the analytics agent
 python run_day3.py                  # cheap test run on Haiku; add --model sonnet for Sonnet
-# Day 4: everything, end to end, and the HTML report in runs/<run_id>/report.html
+# Day 4 and 5: everything, end to end: runs/<run_id>/report.html, report.pptx and dashboard.html
 python run_day4.py
 ```
 
@@ -84,7 +89,14 @@ python run_day4.py
 | `dashboard/` | Charts drawn by code from tool results, and the KPI cards |
 | `agents/report_agent.py` | Day 4: Claude writes the report's words with {n1} placeholders; code fills and checks them |
 | `reports/` | The HTML report builder and its Jinja2 template |
-| `core/formatting.py` | One way to write numbers everywhere (97.4M, -6.27%) |
+| `core/formatting.py` | One way to write numbers everywhere (97.4M, -6.3%) |
+| `dashboard/tables.py` | Day 5: findings as small spreadsheet-style tables with a driver line |
+| `reports/slides.py` | Day 5: Export to PowerPoint, with native charts and tables |
+| `dashboard/export.py` | Day 5: the offline dashboard file (KPIs, trends, breakdowns, filters) |
+| `core/issue_actions.py` | Day 5: your action per quality issue (exclude, flag, fill, own SQL) |
+| `agents/metric_agent.py` | Day 5: define or edit a metric in plain English; code checks it |
+| `agents/helper_agent.py` | Day 5: the read-only Ask Claude box at each checkpoint |
+| `core/glossary.py` | Day 5: the one-line meanings behind the info icons |
 | `run_day4.py` | The whole pipeline from the terminal, ending with report.html |
 | `tests/` | Automated checks that the code does what we claim |
 | `docs/ARCHITECTURE.md` | The pipeline diagram, where things live, and the safety layers |

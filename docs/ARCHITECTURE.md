@@ -38,8 +38,8 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
 | `tools/` | analysis tools the agent may call; they build SQL from the semantic layer | no |
 | `agents/` | one module per AI step: build the prompt, call Claude, check the reply | yes |
 | `prompts/` | the instructions each agent sends, as Markdown | (read by agents) |
-| `dashboard/` | charts (`ChartSpec` → Plotly) and KPI cards | no |
-| `reports/` | the HTML report builder and its template | no |
+| `dashboard/` | charts (`ChartSpec` → Plotly), KPI cards, readable findings tables, the dashboard export | no |
+| `reports/` | the HTML report builder and its template, and the PowerPoint export | no |
 | `orchestrator.py` | runs the stages in order, keeps every output in `RunState`, logs checkpoint decisions | no (calls agents) |
 | `app.py` | the Streamlit app: one screen per stage | no (calls the orchestrator) |
 | `run_day*.py` | the same pipeline from the terminal, auto-approving every checkpoint | no |

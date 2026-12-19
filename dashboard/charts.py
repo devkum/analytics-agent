@@ -19,7 +19,12 @@ in Excel's "Insert chart" menu and selects the columns; it can't type into the c
 
 Colours follow the dataviz palette: blue for the first series, orange for the
 second, and blue (up) / red (down) for waterfall steps. Hovering any bar or
-point shows its exact value.
+point shows its value, written the same way as everywhere else (97.4M, -6.3%).
+
+Day 5: the app draws these with theme=None (see app.py), so Streamlit no longer
+repaints them with its own theme, and the hover box sets its text colour
+explicitly. PLOTLY_CONFIG below makes the camera icon download a sharp PNG
+named after the chart, ready to paste into slides.
 """
 
 import plotly.graph_objects as go
@@ -30,6 +35,17 @@ from schemas.report import ChartSpec
 from tools.base import ToolResult
 
 MAX_BARS = 12  # more than this and a bar chart stops being readable
+
+
+def plotly_config(title: str = "chart") -> dict:
+    """
+    Settings for the chart toolbar. The camera icon downloads the chart as a PNG at
+    twice screen resolution, named after its title, so it stays sharp on a slide.
+    """
+    name = "".join(ch if ch.isalnum() else "_" for ch in title.lower()).strip("_")[:60] or "chart"
+    return {"displaylogo": False, "responsive": True, "displayModeBar": True,
+            "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d"],
+            "toImageButtonOptions": {"format": "png", "filename": name, "scale": 2}}
 
 BLUE, ORANGE, RED, GREY = "#257de0", "#f47230", "#ec4647", "#8a8a8a"
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
@@ -121,7 +137,11 @@ def style(fig: go.Figure, spec: ChartSpec, unit: str, legend: bool) -> go.Figure
         template="plotly_white", height=360, margin={"l": 10, "r": 10, "t": 50, "b": 10},
         font={"family": "Inter, Segoe UI, Helvetica, Arial, sans-serif", "size": 12, "color": MUTED},
         showlegend=legend, legend={"orientation": "h", "y": 1.02, "x": 1, "xanchor": "right", "yanchor": "bottom"},
-        barcornerradius=4, bargap=0.3, bargroupgap=0.08, hoverlabel={"bgcolor": "white"},
+        barcornerradius=4, bargap=0.3, bargroupgap=0.08,
+        # Hover box: white with dark text, set explicitly. Without a text colour, a dark app theme
+        # makes the text white too, and the box looks blank.
+        hoverlabel={"bgcolor": "white", "bordercolor": GRID, "font": {"color": TEXT, "size": 12}},
+        paper_bgcolor="white", plot_bgcolor="white",
     )
     fig.update_xaxes(showgrid=False, linecolor=GRID, type="category")
     fig.update_yaxes(gridcolor=GRID, zerolinecolor="#bdbdbd", ticksuffix="%" if unit == "percent" else "")
@@ -142,8 +162,8 @@ def build_figure(spec: ChartSpec, result: ToolResult, unit: str = "") -> go.Figu
     if spec.chart_type == "line":
         y = [r.get(spec.y[0]) for r in rows]
         fig = go.Figure(go.Scatter(x=x, y=y, mode="lines+markers", line={"color": BLUE, "width": 2},
-                                   marker={"size": 8}, name=spec.y[0],
-                                   hovertemplate="%{x}<br>%{y:,.2f}<extra></extra>"))
+                                   marker={"size": 8}, name=spec.y[0], customdata=[label(v) for v in y],
+                                   hovertemplate="%{x}<br>%{customdata}<extra></extra>"))
         return style(fig, spec, unit, legend=False)
 
     if spec.chart_type == "waterfall":
@@ -160,7 +180,10 @@ def build_figure(spec: ChartSpec, result: ToolResult, unit: str = "") -> go.Figu
             x=xs, y=ys, measure=measure, text=[label(v) if m != "total" or is_number(end) else "" for v, m in zip(ys, measure)],  # plotly adds up the net bar itself
             textposition="outside", connector={"line": {"color": GRID}},
             increasing={"marker": {"color": BLUE}}, decreasing={"marker": {"color": RED}},
-            totals={"marker": {"color": GREY}}, hovertemplate="%{x}<br>%{y:,.2f}<extra></extra>",
+            totals={"marker": {"color": GREY}},
+            customdata=[label(sum(ys[:-1])) if m == "total" and not is_number(end) else label(v)
+                        for v, m in zip(ys, measure)],
+            hovertemplate="%{x}<br>%{customdata}<extra></extra>",
         ))
         return style(fig, spec, unit, legend=False)
 
@@ -172,5 +195,6 @@ def build_figure(spec: ChartSpec, result: ToolResult, unit: str = "") -> go.Figu
             colour = [RED if is_number(v) and v < 0 else BLUE for v in y]
         fig.add_bar(x=x, y=y, name=series_name(col, result), marker_color=colour,
                     text=[label(v) for v in y] if len(spec.y) == 1 else None, textposition="outside",
-                    hovertemplate=f"{series_name(col, result)}<br>%{{x}}: %{{y:,.2f}}<extra></extra>")
+                    customdata=[label(v) for v in y],
+                    hovertemplate=f"{series_name(col, result)}<br>%{{x}}: %{{customdata}}<extra></extra>")
     return style(fig, spec, unit, legend=len(spec.y) > 1)

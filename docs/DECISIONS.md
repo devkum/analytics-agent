@@ -182,3 +182,69 @@ and why. These double as interview answers.
   month vs the month before, computed by the same `compare_periods` tool.
 - **Why:** a half month compared with a full month always looks like a collapse. Using
   the existing tool means KPI numbers are logged and carry their SQL like any other.
+
+## D24. Findings tables are summaries; the audit trail is one click away
+- **Chose:** each finding shows a small table built by code from the tool results it
+  cites (Metric | Oct | Nov | Change | %, or the biggest segments), one-decimal
+  percentages, and one driver line written by code ("92% of the drop came from fewer
+  orders"). The list of numbers with their tool call ids moves into "Show sources".
+- **Considered:** keeping the numbers list as the main table.
+- **Why:** a reader wants the answer first and the proof on request. The table uses
+  only tool-result numbers, so nothing new can be invented, and the proof is still there.
+
+## D25. Exports are built by code from what was approved
+- **Chose:** Export to PowerPoint (python-pptx) and an offline dashboard HTML file,
+  both built from the approved findings, charts and semantic layer, with no AI call.
+  Slide charts are native PowerPoint charts drawn from the same tool-result rows.
+  Per-chart PNGs come from the chart toolbar's camera icon (scale 2, named after the chart).
+- **Considered:** chart images rendered on the server (kaleido); a hosted dashboard.
+- **Why:** server-side images need a headless Chrome installed, which is fragile on a
+  laptop; native charts stay editable and carry their data. A file needs no server or
+  accounts and still uses only approved definitions.
+
+## D26. The dashboard adds up a pre-computed cube
+- **Chose:** code pre-aggregates each metric per month x (up to 3) dimension values,
+  folding all but the top 8 values into "Other", and the page only adds those totals up.
+  AVG(x) metrics are stored as SUM(x) and COUNT(x); other non-additive metrics (distinct
+  counts, ratios) are shown for the whole data only, and the page says so.
+- **Why:** filtering needs a database or a summary. Sums and counts add up exactly; a
+  distinct count does not (one customer in two cities), so it is never filtered rather
+  than shown wrong.
+
+## D27. The step cap scales with the plan; Continue resumes the conversation
+- **Chose:** cap = 2 x (plan steps + analyst instructions) + 3, between 6 and 30. The
+  agent works through the analyst's instructions first, lists what it didn't reach in
+  `unanswered`, and a Continue button adds 6 calls to the same conversation, with a cost
+  estimate from the average cost per call so far.
+- **Considered:** a bigger fixed cap.
+- **Why:** the first live run hit the fixed 10-call cap with the analyst's own steps
+  unanswered. The budget cap stays the real cost guard, and nothing is dropped silently.
+
+## D28. Every quality issue gets an action you choose (amends D11)
+- **Chose:** each check writes a row condition for the rows it counted (t."city" IS
+  NULL). At checkpoint 2 you pick exclude / keep and flag / fill with a default / your
+  own SQL / leave, and code writes the SQL, previews its impact and adds it as a step
+  (u1, u2, ...) after Claude's steps. "Keep and flag" may add one true/false column
+  named dq_flag_..., the one checked exception to D11's "same columns" rule.
+- **Why:** issues Claude left alone had no button, so the only fix was editing raw files.
+  Writing the SQL from the check's own condition means the action hits exactly the rows
+  that were counted.
+
+## D29. Claude helps define metrics and answer questions, but never edits
+- **Chose:** a plain-English "add or edit a metric" box (Haiku proposes feasible /
+  caveats / not possible plus the definition; code runs the guard, the semantic checks
+  and a sample value; you add it) and a read-only "Ask Claude" box at each checkpoint.
+  Info icons explain every term a reviewer judges.
+- **Why:** metric definitions are business knowledge, so the analyst should be able to
+  write them in words, while code still proves the SQL runs and is safe. Answers that
+  can't change anything keep every decision with the human.
+
+## D30. Going back: warn only where a change makes later steps stale
+- **Chose:** finished steps are clickable in the sidebar; viewing is free. Approving a
+  step again with no change moves on without redoing anything. A real change warns,
+  names the later steps it clears (semantic layer → everything after; cleaning →
+  findings and report, plan kept; plan → findings and report; findings → report), and
+  only clears them after you say yes. Earlier choices are pre-filled; it is logged.
+- **Why:** the same rule as a data pipeline: a change upstream makes downstream stale.
+  The app never shows findings built on definitions that no longer exist, and looking
+  never loses work.
