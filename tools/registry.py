@@ -109,7 +109,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          "Use it first to size a change, e.g. 'how did revenue change November vs October?'", CompareArgs,
          generic.compare_periods),
     Tool("breakdown_by", "Splits a metric's change between two periods by one dimension. Each segment gets its "
-         "contribution in percentage points of the starting total (contributions add up to the total % change); "
+         "effect on the total, as a % of the starting total (contribution_pts; these add up to the total % change); "
          "each falling segment gets its share of all losses (share_of_losses_pct, adds to 100%) and each growing "
          "segment its share of all gains; the summary gives the total, gross losses and gains, how much the gains "
          "made back, and the % change without the biggest mover. Add count_metric to split each "

@@ -240,7 +240,7 @@ def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
     calls = at.session_state["test_llm"].calls
 
     # Viewing checkpoint 1 and approving it unchanged costs nothing and clears nothing.
-    click(at, "3. Semantic layer (checkpoint 1)")
+    click(at, "✓ 3. Semantic layer (checkpoint 1)")
     assert "Checkpoint 1" in at.title[0].value
     click(at, "Approve and continue")
     assert "Checkpoint 2" in at.title[0].value and not at.warning

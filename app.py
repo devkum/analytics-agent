@@ -57,10 +57,28 @@ from schemas.context import DatasetContext
 from schemas.report import ReportDraft
 from tools.registry import TOOLS, run_tool
 
-st.set_page_config(page_title="Analytics Agent", layout="wide")
-# Hide Streamlit's "Press Ctrl+Enter to apply" hint under text boxes. Typed text is
-# kept anyway as soon as you click anywhere else, including any button.
-st.markdown("<style>[data-testid='InputInstructions'] {display: none;}</style>", unsafe_allow_html=True)
+st.set_page_config(page_title="Analytics Agent", page_icon="📊", layout="wide")
+# Day 6: a light touch of styling on top of the theme in .streamlit/config.toml. Only stable hooks
+# (data-testid attributes), so a Streamlit update can't break the page, at worst a style goes missing.
+#  - hide the "Press Ctrl+Enter to apply" hint (typed text is kept as soon as you click elsewhere)
+#  - KPI numbers as cards, a quieter page title, the step list in the sidebar as a stepper
+st.markdown("""<style>
+[data-testid='InputInstructions'] {display: none;}
+[data-testid='stDecoration'] {display: none;}
+.block-container {padding-top: 2.2rem; max-width: 1280px;}
+h1 {font-size: 1.9rem !important; letter-spacing: -0.01em;}
+[data-testid='stMetric'] {border: 1px solid rgba(128,128,128,0.22); border-radius: 10px; padding: 12px 16px;}
+.brand {display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; opacity: 0.75;
+        margin: -0.6rem 0 0.4rem;}
+.brand b {letter-spacing: 0.02em;}
+.progress-line {height: 3px; border-radius: 2px; background: rgba(128,128,128,0.18); margin-bottom: 1.2rem;}
+.progress-line > div {height: 3px; border-radius: 2px; background: #1F3A5F;}
+section[data-testid='stSidebar'] button[kind='tertiary'] {justify-content: flex-start; width: 100%; padding: 0.15rem 0.5rem;
+        min-height: 0;}
+.step {padding: 0.3rem 0.5rem; margin: 0.1rem 0; border-radius: 8px; font-size: 0.95rem;}
+.step.now {background: rgba(31,58,95,0.12); font-weight: 600;}
+.step.locked {opacity: 0.45;}
+</style>""", unsafe_allow_html=True)
 ss = st.session_state
 ss.setdefault("stage", "load")
 ss.setdefault("version", 0)  # bumped whenever Claude makes a new proposal, so the edit tables reset
@@ -184,7 +202,7 @@ def report_page_text() -> str:
 STAGES = {
     "load": "1. Load data", "profile": "2. Profile", "semantic": "3. Semantic layer (checkpoint 1)",
     "cleaning": "4. Cleaning (checkpoint 2)", "done": "5. Clean data and tools", "ask": "6. Ask a question",
-    "plan": "7. Analysis plan (checkpoint 3)", "findings": "8. Findings",
+    "plan": "7. Plan (checkpoint 3)", "findings": "8. Findings",
     "report": "9. Report (checkpoint 4)",
 }
 
@@ -251,17 +269,18 @@ def gate(stage: str, clicked: bool, changed: bool) -> str:
 
 def sidebar() -> None:
     with st.sidebar:
-        st.header("Analytics Agent")
+        st.header("📊 Analytics Agent")
         st.caption("The AI explains and chooses. Code calculates and checks.")
         # Day 5: finished steps are clickable. Looking is free; changes warn only where they matter.
+        # Day 6: drawn as a stepper: done (✓, click to open), the current step highlighted, later ones locked.
         order = list(STAGES)
         for key, label in STAGES.items():
             if key == ss.stage:
-                st.markdown(f"**→ {label}**")
+                st.markdown(f"<div class='step now'>● {label}</div>", unsafe_allow_html=True)
             elif order.index(key) <= ss.get("reached", 0) and can_view(key):
-                st.button(label, key=f"nav_{key}", type="tertiary", on_click=go_to, args=(key,))
+                st.button(f"✓ {label}", key=f"nav_{key}", type="tertiary", on_click=go_to, args=(key,))
             else:
-                st.markdown(f"<span style='color:#999'>🔒 {label}</span>", unsafe_allow_html=True)
+                st.markdown(f"<div class='step locked'>○ {label}</div>", unsafe_allow_html=True)
 
         st.divider()
         st.subheader("Settings")
@@ -770,7 +789,7 @@ def stage_done() -> None:
             st.dataframe(issues_frame(state.after_report), hide_index=True, width="stretch")
 
     st.subheader("Try a tool")
-    st.write("These are the tools the analytics agent will use on Day 3. Each one builds SQL from the "
+    st.write("These are the tools the analytics agent uses when you ask a question. Each one builds SQL from the "
              "approved semantic layer and runs it read-only on the clean tables.")
     name = st.selectbox("Tool", list(TOOLS), index=list(TOOLS).index("breakdown_by"))
     st.caption(TOOLS[name].description)
@@ -1345,5 +1364,10 @@ def stage_report() -> None:
 
 ss.reached = max(ss.get("reached", 0), list(STAGES).index(ss.stage))
 sidebar()
+_n = list(STAGES).index(ss.stage) + 1
+st.markdown(f"<div class='brand'><b>ANALYTICS AGENT</b><span>Step {_n} of {len(STAGES)}"
+            + (f" · run {ss.state.run_id}" if "state" in ss else "") + "</span></div>"
+            f"<div class='progress-line'><div style='width:{100 * _n / len(STAGES):.0f}%'></div></div>",
+            unsafe_allow_html=True)
 {"load": stage_load, "profile": stage_profile, "semantic": stage_semantic, "cleaning": stage_cleaning,
  "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings, "report": stage_report}[ss.stage]()
