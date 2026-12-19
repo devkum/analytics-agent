@@ -371,20 +371,31 @@ def table_html(t: SummaryTable) -> str:
     """
     A real HTML table with the styles written inline, so it pastes cleanly, borders
     and alignment included, into Google Docs, Sheets, Word and PowerPoint.
+
+    Day 6 dark-mode fix: the text colour is no longer fixed to near-black. It is
+    inherited from the page ("color:inherit"), so it is dark on a light page or
+    document and light in the app's dark theme. Before, black text sat on Streamlit's
+    dark background and the table looked empty. Muted text uses opacity instead of a
+    grey, and the lines are a see-through grey, so both work on either background.
     """
-    cell = "padding:6px 12px;border-bottom:1px solid #e6e6e6;font-size:14px;"
+    line = "rgba(128,128,128,0.35)"
+    cell = f"padding:6px 12px;border-bottom:1px solid {line};font-size:14px;color:inherit;"
     head = "".join(
-        f"<th style='{cell}text-align:{'right' if num else 'left'};color:#666;font-weight:600;"
-        f"border-bottom:1px solid #bdbdbd'>{escape(h)}</th>" for h, num in zip(t.header, t.numeric))
+        f"<th style='{cell}text-align:{'right' if num else 'left'};opacity:0.75;font-weight:600;"
+        f"border-bottom:1px solid rgba(128,128,128,0.6)'>{escape(h)}</th>" for h, num in zip(t.header, t.numeric))
     body = "".join(
         "<tr>" + "".join(
             f"<td style='{cell}text-align:{'right' if num else 'left'};"
             f"{'font-variant-numeric:tabular-nums;' if num else ''}"
-            f"{'color:#ec4647;' if num and v.startswith('-') else ''}'>{escape(v)}</td>"
+            f"{'font-weight:600;' if row and row[0] == 'Total' else ''}"
+            f"{'color:#D0603E;' if num and v.startswith('-') else ''}'>{escape(v)}</td>"
             for v, num in zip(row, t.numeric)) + "</tr>"
         for row in t.rows)
-    lines = "".join(f"<p style='margin:6px 0 0;font-size:14px'><em>{escape(x)}</em></p>" for x in [t.driver] if x)
-    note = f"<p style='margin:4px 0 0;font-size:12px;color:#666'>{escape(t.note)}</p>" if t.note else ""
-    return (f"<div class='summary-table' style='margin:8px 0 12px'>"
+    lines = "".join(f"<p style='margin:6px 0 0;font-size:14px;color:inherit'><em>{escape(x)}</em></p>"
+                    for x in [t.driver] if x)
+    note = (f"<p style='margin:4px 0 0;font-size:12px;color:inherit;opacity:0.7'>{escape(t.note)}</p>"
+            if t.note else "")
+    return (f"<div class='summary-table' style='margin:8px 0 12px;color:inherit;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif'>"
             f"<table style='border-collapse:collapse;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;"
-            f"color:#191919'><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>{lines}{note}</div>")
+            f"color:inherit;background:transparent'><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+            f"{lines}{note}</div>")
