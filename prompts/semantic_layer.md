@@ -23,4 +23,6 @@ Your job is to describe what the data means so that later steps can analyse it w
 5. default_grain: day, week or month, whichever suits the date range.
 6. date_rules: pairs of dates where one must never come before the other (for example, delivered after ordered, ended after started). Only include rules you are confident about. When the two columns are in different tables, set join_column to the shared key.
 
+When a name is an abbreviation, spell it out once in its description with the abbreviation in capitals, e.g. "Monthly recurring revenue (MRR)" for mrr. Reports use this to write the name correctly.
+
 Be domain-agnostic: this could be e-commerce, SaaS product events, logistics, finance or anything else. Infer the business only from the names and values you see. When unsure about a column, say so in its description instead of inventing meaning.

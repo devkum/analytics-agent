@@ -248,3 +248,129 @@ and why. These double as interview answers.
 - **Why:** the same rule as a data pipeline: a change upstream makes downstream stale.
   The app never shows findings built on definitions that no longer exist, and looking
   never loses work.
+
+## D31. Contributions in percentage points, not "share of the change"
+- **Chose:** a breakdown gives each segment's change as points of the starting total
+  (Pune -8.7M on 87.5M = -9.9 pts), plus "the total without the biggest mover"
+  ("without Pune, revenue would have grown 4.2%"). The driver lines under tables are
+  written by code in that language.
+- **Considered:** share of the net change (the Day 3 to 5 approach).
+- **Why:** shares go past 100% whenever segments move in opposite directions ("149% of
+  the change"), which reads as a mistake. Points always add up to the headline % and are
+  how finance teams talk. Devansh flagged it after the first live runs.
+
+## D32. Filters on every metric tool, so the agent can drill in
+- **Chose:** compare_periods, breakdown_by, decompose_metric, trend and top_n take
+  optional filters ({"city": "Pune"}); breakdown_by can also split each segment's change
+  into volume and value. A dimension from another table is joined in the same safe way
+  as the breakdown dimension.
+- **Why:** "Pune fell" is a fact; "Pune orders handled by other partners held steady" is
+  a cause. Without filters the agent fell back on run_sql or stitched numbers from
+  separate comparisons, which read as guesswork.
+
+## D33. A house style checked by code
+- **Chose:** prompts ask for conclusion first, third person, data notes instead of "I
+  could not...". core/writing.py checks the findings and the report draft for first
+  person, "% of the change" and filler phrases, and sends problems back once, in the same
+  round as untraced numbers. What is left is shown as a warning; the reviewer decides.
+- **Why:** prompts alone drift. A cheap code check makes the style a rule, the same way
+  the provenance check makes "no invented numbers" a rule.
+
+## D34. The kind of question decides the framing
+- **Chose:** the plan records a question type (driver, comparison, trend, snapshot),
+  editable at checkpoint 3. It reaches the agent (which tools and lens to use), the
+  chart defaults (a bridge for driver questions, a ranking for comparisons, a line with
+  its turning point for trends) and the viz prompt.
+- **Why:** one fixed formula made every answer look the same. Analysts pick the
+  explanation to fit the question.
+
+## D35. One visual system for app, report, dashboard and deck
+- **Chose:** a muted palette (navy for totals, slate grey for context, one highlight
+  colour for the thing that matters), charts sized to their number of bars, months as
+  "Oct 2026", bridges from the old total to the new one, no pies. The PowerPoint export
+  was rebuilt as a business deck: action titles, one message per slide, an executive
+  summary with three takeaways, next steps and an appendix.
+- **Why:** Devansh judged the first deck "poorly generated". Consistency and one clear
+  highlight are what make output look professional rather than automatic.
+
+## D36. Claude recommends a fix per quality issue; you still decide (amends D28)
+- **Chose:** the quality agent suggests leave / exclude / flag / fill with a reason; code
+  keeps it only if that action makes sense for the issue; checkpoint 2 pre-selects it
+  unless Claude's own cleaning step already covers the issue. A choice to leave it is
+  remembered.
+- **Why:** every issue defaulting to "Leave" made the reviewer do all the thinking.
+
+## D37. A second demo dataset; no autonomous mode
+- **Chose:** a SaaS subscription demo (accounts, MRR invoices, weekly usage, tickets)
+  with its own planted story and quality issues, loaded through the unchanged pipeline.
+  The planned Supervised/Autonomous toggle was dropped.
+- **Why:** the SaaS demo proves the tool is domain-agnostic. Devansh's view on the
+  toggle: an AI can't analyse well without the reviewer's context, so the checkpoints stay.
+
+## D38. Every change is split into where the losses and the gains came from
+- **Chose:** breakdown_by also returns each falling segment's share of all losses and
+  each growing segment's share of all gains (each adds up to 100%), plus how much the
+  gains made back. Every breakdown finding shows a "Where the losses came from" and a
+  "Where the gains came from" table side by side (app, report, and their own deck
+  slide). Effects on the total are shown as a plain % ("-9.9%"), never "pts". Breakdown
+  tables get an "Other (n)" row so the visible rows add up to the Total. Code drops the
+  sign after "fell"/"grew" so the report never says "fell -6.4%".
+- **Why:** Devansh's review of the sample report: "of the cities that dropped, what is
+  the percentage contribution of each to the total drop?" These are the first questions
+  any manager asks, so they're built in instead of left to the agent. A pie only fits a
+  losses-only or gains-only split; the deck uses tables and the waterfall.
+
+## D39. Names and periods written the way people write them
+- **Chose:** one naming helper (core/naming.py) for every label in the app, report,
+  deck, charts and dashboard: abbreviations stay in capitals (MRR, AOV, EMEA, Partner ID),
+  from a built-in list plus any word the approved semantic layer writes in capitals.
+  The style check flags "Mrr"/"mrr" in Claude's text. Weeks are written as the dates
+  they cover ("5–11 Oct 2026"), never "w/c". A trend longer than six periods gets a
+  summary table (start, peak, low, biggest move, latest) instead of a list; the chart
+  shows every period.
+- **Why:** Devansh's review: "w/c is weird and not intuitive", "MRR should be
+  consistent", and a list of near-identical weekly numbers makes the reader do the maths.
+
+## D40. Every table a person sees explains itself
+- **Chose:** custom SQL must name its columns in words and carry a title (the tool refuses
+  "n", "cnt", "win" and the like, and Claude retries); long results are pivoted into the
+  usual comparison layout; a "chart" that only repeats the finding's own table is dropped;
+  lowercase values are capitalised for display.
+- **Why:** Devansh found a table with headers "win" and "n" shown twice. Readers should
+  never need the SQL to read a table.
+
+## D41. Analyses are kept, not replaced
+- **Chose:** a follow-up, a new question or a change to the plan or cleaning saves the
+  current analysis with its report and deck (report_1, report_2 ...). A combined report
+  and deck can be built from findings picked across analyses, with no new AI text.
+- **Why:** people want the first report and the follow-ups, and to reuse charts across them.
+
+## D42. The dashboard is a multi-page report, and the app shares the house style
+- **Chose:** one dashboard tab per table with metrics over time, an Overview and a Data
+  quality tab; code-written takeaway lines; a month picker. The Streamlit app gets the same
+  palette and font through its theme file, plus a little CSS on stable hooks only.
+- **Why:** a single page of bare charts didn't say anything; heavy CSS would break on
+  Streamlit updates.
+
+## D43. Claude can propose the combined report's storyline; you approve it
+- **Chose:** two ways to combine analyses: pick the order yourself, or let Claude propose
+  a storyline (main question, one story or separate topics, order, a role and a lead-in
+  per finding, what to leave out and why). Code checks the plan (every finding exists, used
+  once, none missed, no typed numbers) with one retry; you edit and approve it before the
+  report is built. Left-out findings appear as "Also checked" in the data notes. Separate
+  topics become an Overview tab plus a tab per topic, and a divider slide per topic.
+- **Why:** a combined report should read as one story, not stapled pages; but deciding
+  what the story is stays with the reviewer, as at every other checkpoint.
+
+## D44. The deck follows the reviewer's case-study style
+- **Chose:** Space Grotesk titles and Inter text, one size scale, warm paper background,
+  navy and one orange, small orange labels over titles, white and dark cards. Text heights
+  are estimated so blocks never overlap; positions are whole EMUs.
+- **Why:** the first deck had overlaps, a table off the margin and inconsistent sizes.
+
+## D45. One look for the deck, the HTML report and the dashboard (Day 6)
+The HTML report, the combined report and the dashboard now use the deck's design: paper background,
+navy, one orange highlight, Space Grotesk headings and Inter text. The fonts are embedded in each file
+(about 115 KB, SIL Open Font License) so pages look the same offline or printed. Charts in the app,
+report and dashboard share one palette (dashboard/charts.py). Bar charts keep their bar-count width
+as a maximum, so they shrink to fit a narrower card instead of spilling out of it.

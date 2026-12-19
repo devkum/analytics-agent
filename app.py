@@ -36,9 +36,11 @@ from pydantic import ValidationError
 
 import config
 import orchestrator
+from core.export_clean import clean_data_zip
 from core import cleaning
 from core.issue_actions import action_sql, actions_for, build_step, label_for
-from core.formatting import format_value, unit_from_label
+from core.formatting import format_value, tidy_numbers, unit_from_label
+from core.naming import label
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import analyst_items, estimate_continue_cost
 from agents.helper_agent import ask_about_page
@@ -48,17 +50,47 @@ from core.glossary import term
 from agents.viz_agent import candidate_specs
 from core.llm import LLM, LLMError
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
-from dashboard.tables import finding_tables, formatted_rows, table_html
-from schemas.analysis import AnalysisPlan
+from dashboard.tables import finding_tables, formatted_rows, table_html, tables_html
+from schemas.analysis import QUESTION_TYPES, AnalysisPlan
 from data.generate_ecommerce import generate
+from data.generate_saas import generate as generate_saas
 from schemas.context import DatasetContext
 from schemas.report import ReportDraft
 from tools.registry import TOOLS, run_tool
 
-st.set_page_config(page_title="Analytics Agent", layout="wide")
-# Hide Streamlit's "Press Ctrl+Enter to apply" hint under text boxes. Typed text is
-# kept anyway as soon as you click anywhere else, including any button.
-st.markdown("<style>[data-testid='InputInstructions'] {display: none;}</style>", unsafe_allow_html=True)
+st.set_page_config(page_title="Analytics Agent", page_icon="📊", layout="wide")
+# Day 6: a light touch of styling on top of the theme in .streamlit/config.toml. Only stable hooks
+# (data-testid attributes), so a Streamlit update can't break the page, at worst a style goes missing.
+#  - hide the "Press Ctrl+Enter to apply" hint (typed text is kept as soon as you click elsewhere)
+#  - KPI numbers as cards, a quieter page title, the step list in the sidebar as a stepper
+st.markdown("""<style>
+[data-testid='InputInstructions'] {display: none;}
+[data-testid='stDecoration'] {display: none;}
+.block-container {padding-top: 2.2rem; max-width: 1280px;}
+h1 {font-size: 1.9rem !important; letter-spacing: -0.01em;}
+[data-testid='stMetric'] {border: 1px solid rgba(128,128,128,0.22); border-radius: 10px; padding: 12px 16px;}
+.brand {display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; opacity: 0.75;
+        margin: -0.6rem 0 0.4rem;}
+.brand b {letter-spacing: 0.02em;}
+.progress-line {height: 3px; border-radius: 2px; background: rgba(128,128,128,0.18); margin-bottom: 1.2rem;}
+.progress-line > div {height: 3px; border-radius: 2px; background: #F08A24;}
+section[data-testid='stSidebar'] button[kind='tertiary'] {justify-content: flex-start; width: 100%; padding: 0.15rem 0.5rem;
+        min-height: 0;}
+.step {padding: 0.3rem 0.5rem; margin: 0.1rem 0; border-radius: 8px; font-size: 0.95rem;}
+.step.now {background: rgba(240,138,36,0.16); font-weight: 600;}
+.step.locked {opacity: 0.45;}
+/* Step headers inside cards: no link icon on hover. */
+h5 [data-testid="stHeaderActionElements"] { display: none; }
+/* Buttons (Devansh's pick): the main action on a page is filled orange with dark text; every other
+   button has an orange outline and orange text, so all buttons share one colour. */
+[data-testid="stBaseButton-primary"] {background: #F08A24 !important; border-color: #F08A24 !important;
+        color: #14213D !important; font-weight: 600;}
+[data-testid="stBaseButton-primary"]:hover {filter: brightness(1.06);}
+[data-testid="stBaseButton-secondary"] {border-color: #E0802A !important; color: #C96F1C !important;
+        background: transparent !important;}
+[data-testid="stBaseButton-secondary"]:hover {background: rgba(240,138,36,0.10) !important;}
+[data-testid="stBaseButton-secondary"]:disabled, [data-testid="stBaseButton-primary"]:disabled {opacity: 0.45;}
+</style>""", unsafe_allow_html=True)
 ss = st.session_state
 ss.setdefault("stage", "load")
 ss.setdefault("version", 0)  # bumped whenever Claude makes a new proposal, so the edit tables reset
@@ -163,7 +195,7 @@ def cleaning_page_text() -> str:
 
 def plan_page_text() -> str:
     plan = ss.state.plan
-    return (f"Question: {plan.question}\nPlan steps:\n" + "\n".join(f"{n}. {s.step} (tool: {s.tool or 'Claude decides'})"
+    return (f"Question: {plan.question}\nKind of question: {plan.question_type}\nPlan steps:\n" + "\n".join(f"{n}. {s.step} (tool: {s.tool or 'Claude decides'})"
             for n, s in enumerate(plan.steps, start=1))
             + f"\nTools available: {', '.join(TOOLS)}\nAnalyst additions so far: "
             + ("; ".join(ss.get(f"additions_{ss.version}", [])) or "none"))
@@ -176,13 +208,13 @@ def report_page_text() -> str:
     return (f"Question: {run.question}\nAnswer: {run.result.answer}\nFindings:\n{findings}\n"
             f"Report title: {fill(draft.title, ss.state.report_numbers)}\n"
             f"Summary: {fill(draft.executive_summary, ss.state.report_numbers)}\n"
-            f"Caveats: {'; '.join(run.result.caveats) or 'none'}")
+            f"Data notes: {'; '.join(run.result.caveats) or 'none'}")
 
 
 STAGES = {
     "load": "1. Load data", "profile": "2. Profile", "semantic": "3. Semantic layer (checkpoint 1)",
     "cleaning": "4. Cleaning (checkpoint 2)", "done": "5. Clean data and tools", "ask": "6. Ask a question",
-    "plan": "7. Analysis plan (checkpoint 3)", "findings": "8. Findings",
+    "plan": "7. Plan (checkpoint 3)", "findings": "8. Findings",
     "report": "9. Report (checkpoint 4)",
 }
 
@@ -249,17 +281,18 @@ def gate(stage: str, clicked: bool, changed: bool) -> str:
 
 def sidebar() -> None:
     with st.sidebar:
-        st.header("Analytics Agent")
+        st.header("📊 Analytics Agent")
         st.caption("The AI explains and chooses. Code calculates and checks.")
         # Day 5: finished steps are clickable. Looking is free; changes warn only where they matter.
+        # Day 6: drawn as a stepper: done (✓, click to open), the current step highlighted, later ones locked.
         order = list(STAGES)
         for key, label in STAGES.items():
             if key == ss.stage:
-                st.markdown(f"**→ {label}**")
+                st.markdown(f"<div class='step now'>● {label}</div>", unsafe_allow_html=True)
             elif order.index(key) <= ss.get("reached", 0) and can_view(key):
-                st.button(label, key=f"nav_{key}", type="tertiary", on_click=go_to, args=(key,))
+                st.button(f"✓ {label}", key=f"nav_{key}", type="tertiary", on_click=go_to, args=(key,))
             else:
-                st.markdown(f"<span style='color:#999'>🔒 {label}</span>", unsafe_allow_html=True)
+                st.markdown(f"<div class='step locked'>○ {label}</div>", unsafe_allow_html=True)
 
         st.divider()
         st.subheader("Settings")
@@ -296,15 +329,23 @@ def stage_load() -> None:
     left, right = st.columns(2)
     with left:
         st.subheader("Demo data")
-        st.write("A fake online shop: orders, customers, products and deliveries, June to November 2026.")
+        st.write("Two fake businesses, June to November 2026, to show the tool works for any industry.")
+        st.caption("**Online shop:** orders, customers, products and deliveries. Try: *Why did revenue fall in "
+                   "November compared with October?*")
         if st.button("Use the demo e-commerce data", type="primary"):
             if not list(config.RAW_DATA_DIR.glob("*.csv")):
                 generate(config.RAW_DATA_DIR)
             start(config.RAW_DATA_DIR)
+        st.caption("**Software company (SaaS):** accounts, monthly subscription invoices (MRR), weekly product "
+                   "usage and support tickets. Try: *Why did MRR fall in November?*")
+        if st.button("Use the demo SaaS data", type="primary"):
+            if not list(config.SAAS_DATA_DIR.glob("*.csv")):
+                generate_saas(config.SAAS_DATA_DIR)
+            start(config.SAAS_DATA_DIR)
     with right:
         st.subheader("Your own CSVs")
         files = st.file_uploader("Upload one or more CSV files", type="csv", accept_multiple_files=True)
-        if files and st.button("Load these files"):
+        if files and st.button("Load these files", type="primary"):
             start(orchestrator.save_uploads([(f.name, f.getvalue()) for f in files]))
 
 
@@ -566,10 +607,10 @@ def stage_cleaning() -> None:
     for step in claude_steps():
         with st.container(border=True):
             head, switch = st.columns([4, 1])
-            head.markdown(f"**{step.step_id}. {step.title}**  ·  table `{step.table}`  ·  fixes issues "
-                          f"{', '.join(map(str, step.fixes_issues)) or '-'}")
+            head.markdown(f"##### {step_label(step)}: {step.title}")
+            head.caption(step_details(step))
             switch.toggle("Approve this step", key=ok_key(step), disabled=bool(step.error))
-            st.caption(step.why)
+            st.caption(f"Why: {step.why}")
             sql = st.text_area("SQL", step.sql, key=f"sql_{step.step_id}_{v}", height=80)
             if sql.strip() != step.sql:
                 cleaning.edit_step(step, sql, ss.state.db_path)  # re-checked on every edit
@@ -586,17 +627,17 @@ def stage_cleaning() -> None:
             st.write(f"Issue {n.issue_number}: {n.reason}")
 
     approved = {s.step_id for s in usable if ss.get(ok_key(s))}
-    skipped = [s.step_id for s in claude_steps() if s.step_id not in approved]
+    skipped = [s for s in claude_steps() if s.step_id not in approved]
     st.write(f"**{len(approved)} of {len(claude_steps())} of Claude's steps approved"
              + (f", plus {len(user_steps)} action(s) of your own.**" if user_steps else ".**"))
     if skipped:
-        st.info(f"Steps {', '.join(skipped)} will be skipped. You can still apply them on the next screen, "
+        st.info(f"{join_labels(skipped)} will be skipped. You can still apply them on the next screen, "
                 "or come back here.")
     ask_claude_box("Checkpoint 2: the cleaning", cleaning_page_text())
 
-    broken = [u.step_id for u in user_steps if u.error]
+    broken = [u for u in user_steps if u.error]
     if broken:
-        st.warning(f"Your action(s) {', '.join(broken)} have an error and will be skipped until you fix them.")
+        st.warning(f"{join_labels(broken)} {'has' if len(broken) == 1 else 'have'} an error and will be skipped until you fix them.")
     signature = (sorted(approved), [(c.step_id, c.sql) for c in claude_steps()],
                  [(u.step_id, u.sql) for u in user_steps if not u.error])
     clicked = st.button("Apply the approved steps", type="primary")
@@ -625,6 +666,26 @@ def stage_cleaning() -> None:
         st.rerun()
 
 
+def step_label(step) -> str:
+    """How a step is named on screen: s1 -> "Step 1", u2 -> "Your action 2". The ids stay s1/u2 in logs."""
+    number = step.step_id.lstrip("su")
+    return f"Your action {number}" if step.step_id.startswith("u") else f"Step {number}"
+
+
+def join_labels(steps: list) -> str:
+    """["Step 1", "Step 3"] -> "Step 1 and Step 3"."""
+    names = [step_label(s) for s in steps]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def step_details(step) -> str:
+    """The line under a step's header: which table it changes and which issues it fixes."""
+    issues = step.fixes_issues
+    fixes = (f"Fixes issue {issues[0]}" if len(issues) == 1 else
+             f"Fixes issues {', '.join(map(str, issues[:-1]))} and {issues[-1]}" if issues else "Fixes no listed issue")
+    return f"Table: {label(step.table)}  ·  {fixes}"
+
+
 def claude_steps() -> list:
     """Claude's proposed steps (s1, s2, ...), without your own actions (u1, u2, ...)."""
     return [s for s in ss.state.steps if not s.step_id.startswith("u")]
@@ -638,7 +699,7 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
     st.subheader("Your action for each issue")
     st.caption("Pick what happens to the rows each issue found. Code writes the SQL from the check that counted "
                "them, so the action hits exactly those rows. Your actions run after Claude's steps below.")
-    covered = {n: s.step_id for s in claude_steps() for n in s.fixes_issues}
+    covered = {n: step_label(s) for s in claude_steps() for n in s.fixes_issues}
     steps, chosen = [], {}
     for n, issue in enumerate(report.issues, start=1):
         options = actions_for(issue)
@@ -646,19 +707,30 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
         with st.container(border=True):
             left, right = st.columns([3, 2])
             where = f"{issue.table}.{issue.column}" if issue.column else issue.table
-            left.markdown(f"**{n}. {issue.check.replace('_', ' ')}** in `{where}`: {issue.rows_affected:,} rows "
+            left.markdown(f"**Issue {n}: {issue.check.replace('_', ' ').capitalize()}** in `{where}`: {issue.rows_affected:,} rows "
                           f"({issue.pct_affected}%)  \n{issue.description}")
             if n in covered:
-                left.caption(f"Claude's step {covered[n]} below already proposes a fix. Leave this as is unless "
+                left.caption(f"Claude's {covered[n]} below already proposes a fix. Leave this as is unless "
                              "you want something different.")
+            # Day 6: Claude's recommendation is pre-selected (unless its own cleaning step already covers
+            # the issue, or you chose something earlier). You decide.
+            recommended = issue.recommended_action if issue.recommended_action in options else ""
+            if recommended:
+                verb = label_for(issue, recommended).lower()
+                fill_note = f" with '{issue.recommended_value}'" if recommended == "fill" else ""
+                left.caption(f"Claude recommends: **{verb}{fill_note}**."
+                             + (f" {issue.recommendation_reason}" if issue.recommendation_reason else ""))
+            default = saved.get("action") or ("leave" if n in covered or not recommended else recommended)
             action = right.selectbox("Action", options, format_func=lambda a, i=issue: label_for(i, a),
-                                     index=options.index(saved.get("action", "leave")), key=f"act_{n}_{v}",
+                                     index=options.index(default), key=f"act_{n}_{v}",
                                      help="Exclude drops the rows. " + term("flag"))
             if action == "leave":
+                chosen[n] = {"action": "leave"}   # remembered, so a recommendation you turned down stays turned down
                 continue
             value = sql = None
             if action == "fill":
-                value = right.text_input("Default value", saved.get("value", "Unknown"), key=f"fill_{n}_{v}")
+                value = right.text_input("Default value", saved.get("value") or issue.recommended_value or "Unknown",
+                                         key=f"fill_{n}_{v}")
             if action == "sql":
                 profile = next(p for p in ss.state.profiles if p.table_name == issue.table)
                 start_sql = saved.get("sql") or action_sql(issue, "exclude", profile)
@@ -717,19 +789,25 @@ def stage_done() -> None:
     st.subheader("Clean tables")
     st.dataframe(pd.DataFrame([{"table": t, **info} for t, info in state.clean_summary.items()]),
                  hide_index=True, width="stretch")
+    # Day 6: take the clean tables anywhere (Excel, Sheets, BI tools), with the log of what was done to them.
+    st.download_button("Download the clean data (ZIP of CSVs + cleaning log)", data=clean_data_zip(state),
+                       file_name=f"clean_data_{state.run_id}.zip", mime="application/zip",
+                       help="Every clean table as a CSV (dq_flag_ columns kept), plus cleaning_log.csv and "
+                            "CLEANING_LOG.md: each step, its SQL, and the rows dropped, flagged or filled.")
 
     st.subheader("Steps")
     for step in state.steps:
         cols = st.columns([5, 1])
         if step.output_table:
-            cols[0].markdown(f"**{step.step_id}. {step.title}** ({step.status}): {step.rows_before:,} → "
-                             f"{step.rows_after:,} rows, {step.rows_changed:,} changed  \n`{step.sql}`")
+            cols[0].markdown(f"**{step_label(step)}: {step.title}** ({step.status})  \n"
+                             f"{step_details(step)}  ·  {step.rows_before:,} → {step.rows_after:,} rows, "
+                             f"{step.rows_changed:,} changed  \n`{step.sql}`")
             if cols[1].button("Revert", key=f"revert_{step.step_id}"):
                 with st.spinner("Rebuilding without this step..."):
                     orchestrator.revert_step(state, step.step_id)
                 st.rerun()
         else:
-            cols[0].markdown(f"~~{step.step_id}. {step.title}~~ ({step.status})"
+            cols[0].markdown(f"~~{step_label(step)}: {step.title}~~ ({step.status})"
                              + (f" · error: {step.error}" if step.error and step.accepted else ""))
             if not step.error and cols[1].button("Apply", key=f"reapply_{step.step_id}"):
                 with st.spinner("Rebuilding with this step..."):
@@ -744,7 +822,7 @@ def stage_done() -> None:
             st.dataframe(issues_frame(state.after_report), hide_index=True, width="stretch")
 
     st.subheader("Try a tool")
-    st.write("These are the tools the analytics agent will use on Day 3. Each one builds SQL from the "
+    st.write("These are the tools the analytics agent uses when you ask a question. Each one builds SQL from the "
              "approved semantic layer and runs it read-only on the clean tables.")
     name = st.selectbox("Tool", list(TOOLS), index=list(TOOLS).index("breakdown_by"))
     st.caption(TOOLS[name].description)
@@ -770,19 +848,12 @@ def stage_done() -> None:
                 for s in result.sql:
                     st.code(s, language="sql")
 
-    st.subheader("Dashboard export")
-    st.write("An interactive HTML file for exploring the clean data: KPI cards, each metric over time and by each "
-             "dimension, with filters. Built by code from the approved metrics, so it costs nothing. It opens offline "
-             "and can be emailed.")
-    if st.button("Build the dashboard"):
-        with st.spinner("Adding up the clean tables..."):
-            try:
-                orchestrator.export_dashboard(state)
-            except ValueError as e:
-                st.error(str(e))
-    if state.dashboard_path is not None and state.dashboard_path.exists():
-        st.download_button("Download the dashboard (HTML)", data=state.dashboard_path.read_bytes(),
-                           file_name=f"dashboard_{state.run_id}.html", mime="text/html")
+    st.subheader("Dashboard")
+    st.write("Explore the clean data before asking anything: KPIs, trends and breakdowns with filters, one tab per "
+             "subject area. Built by code from the approved metrics, so it costs nothing. The pop-up has a download "
+             "button for the offline HTML file, which can be emailed.")
+    if st.button("📊 Open dashboard", key="open_dash_clean"):
+        open_dashboard()
 
     st.divider()
     if st.button("Continue: ask a question", type="primary"):
@@ -847,6 +918,9 @@ def stage_plan() -> None:
     # A text area grows downwards instead of scrolling sideways; size it to fit the text.
     restated = st.text_area("The question, as Claude understood it", plan.question, key=f"pq_{v}",
                             height=fit_height(plan.question))
+    qtypes = list(QUESTION_TYPES)
+    qtype = st.selectbox("Kind of question", qtypes, index=qtypes.index(plan.question_type), key=f"qtype_{v}",
+                         format_func=lambda t: f"{t.title()}: {QUESTION_TYPES[t]}", help=term("question_type"))
     st.caption("Edit, add or delete steps. Leave the tool as \"Claude decides\" if you are not sure which one fits.")
     steps = st.data_editor(
         pd.DataFrame([{"step": s.step, "tool": s.tool or CLAUDE_DECIDES} for s in plan.steps]),
@@ -879,7 +953,7 @@ def stage_plan() -> None:
     clicked = st.button("Approve plan and run the analysis", type="primary")
     try:
         candidate = AnalysisPlan(
-            question=restated.strip(), analyst_notes=notes,
+            question=restated.strip(), question_type=qtype, analyst_notes=notes,
             steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                    for r in records(steps) if r.get("step")])
         changed = not ss.state.plan_approved or candidate.model_dump() != ss.state.plan.model_dump()
@@ -893,7 +967,7 @@ def stage_plan() -> None:
         ss.last_additions = list(additions)
         try:
             approved = AnalysisPlan(
-                question=restated.strip(), analyst_notes=notes,
+                question=restated.strip(), question_type=qtype, analyst_notes=notes,
                 steps=[{"step": r["step"], "tool": "" if r.get("tool") in (None, CLAUDE_DECIDES) else r["tool"]}
                        for r in records(steps) if r.get("step")],
             )
@@ -963,14 +1037,16 @@ def show_chart(spec, results, key: str) -> None:
     """Draw a checked ChartSpec from its tool result (a table if it is a table spec)."""
     result = results[spec.source]
     fig = build_figure(spec, result, unit_for(spec, result, ss.state.context))
-    if fig is None:
-        st.caption(spec.title)
-        st.dataframe(pd.DataFrame(formatted_rows(result, ss.state.context, chart_rows(spec, result))),
-                     hide_index=True, width="stretch")
+    if fig is None:   # a table spec: the finding's own table shows these rows, so nothing is repeated
+        st.caption(f"{spec.title}: shown as the table under the finding.")
+        return
     else:
         # theme=None: draw the chart exactly as our code styled it. Streamlit's own theme would
         # otherwise override the fonts, colours and spacing (the report never had that problem).
-        st.plotly_chart(fig, width="stretch", key=key, theme=None, config=plotly_config(spec.title))
+        # Day 6: bar charts and bridges have a width that fits their number of bars; lines use the full width.
+        fixed = fig.layout.width is not None
+        st.plotly_chart(fig, width="content" if fixed else "stretch", key=key, theme=None,
+                        config=plotly_config(spec.title, responsive=not fixed))
     st.caption(f"Drawn by code from tool call {spec.source} ({result.tool}). The camera icon above the chart "
                "downloads it as a PNG.")
 
@@ -1000,13 +1076,15 @@ def stage_findings() -> None:
         for n, f in enumerate(run.result.findings, start=1):
             with st.container(border=True):
                 st.markdown(f"**{n}. {f.headline}**  ·  _{CONFIDENCE[f.confidence]}_", help=term("confidence"))
-                st.write(f.detail)
+                st.write(tidy_numbers(f.detail))
+                if f.next_check:
+                    st.caption(f"To settle it: {tidy_numbers(f.next_check)}")
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
                 # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
                 # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
                 tables = finding_tables(f, run.results_by_id, ss.state.context)
-                for t in tables:
-                    st.markdown(table_html(t), unsafe_allow_html=True)
+                if tables:
+                    st.markdown(tables_html(tables), unsafe_allow_html=True)
                 if f.numbers:
                     with st.expander("Show sources"):
                         st.dataframe(pd.DataFrame([{
@@ -1022,7 +1100,10 @@ def stage_findings() -> None:
                         (st.error if i.severity == "error" else st.warning)(i.problem)
                 if n in ss.state.charts:
                     show_chart(ss.state.charts[n], run.results_by_id, key=f"chart_{n}")
-        for title, items in [("Caveats", run.result.caveats), ("What the data can't tell us", run.result.not_established),
+        writing = [i for i in run.provenance if i.finding == 0]
+        for i in writing:
+            st.warning(i.problem)
+        for title, items in [("Data notes", run.result.caveats), ("What the data can't tell us", run.result.not_established),
                              ("Worth investigating next", run.result.next_questions)]:
             if items:
                 st.subheader(title)
@@ -1051,12 +1132,13 @@ def stage_findings() -> None:
 
     if run.result is not None and run.result.next_questions:
         st.subheader("Investigate further")
-        st.caption("Start a follow-up from one of these. It goes back to step 6 with the question filled in; this "
-                   "analysis stays in the log.")
+        st.caption("Start a follow-up from one of these. It goes back to step 6 with the question filled in. This "
+                   "analysis is kept, with its report and deck, under \"Your analyses\" on the report page.")
         for i, question in enumerate(run.result.next_questions):
             if st.button(f"Investigate: {question}", key=f"follow_{i}"):
+                orchestrator.start_follow_up(ss.state, question)   # this analysis is kept, report and all
                 ss.question = question
-                ss.state.logger.log("follow_up_started", question=question)
+                ss.report_ready = None
                 ss.stage = "ask"
                 st.rerun()
 
@@ -1131,12 +1213,202 @@ def chart_options(n: int) -> dict:
     options = {}
     if n in ss.state.charts:
         options[f"Claude's pick: {ss.state.charts[n].title}"] = ss.state.charts[n]
-    for spec in candidate_specs(run.result, n, run.results_by_id):
+    for spec in candidate_specs(run.result, n, run.results_by_id, run.plan.question_type):
         label = f"{spec.chart_type.title()} of {spec.source} ({run.results_by_id[spec.source].tool})"
         if spec != ss.state.charts.get(n):
             options[label] = spec
     options[NO_CHART] = None
     return options
+
+
+@st.dialog("Dashboard: explore the numbers", width="large")
+def dashboard_dialog() -> None:
+    """
+    Day 6: the interactive dashboard opened next to the report, so you can check a
+    number while you read. It is the same offline file as the Download button:
+    built by code from the clean tables, no AI, nothing new calculated.
+    """
+    state = ss.state
+    st.iframe(state.dashboard_path, height=820)   # the dashboard HTML is written by our own template, not by AI
+    st.download_button("Download the dashboard (HTML)", data=state.dashboard_path.read_bytes(),
+                       file_name=f"dashboard_{state.run_id}.html", mime="text/html", key="dash_dl_dialog")
+
+
+def open_dashboard() -> None:
+    """Build the dashboard if it isn't built yet, then open it in a pop-up window over the page."""
+    state = ss.state
+    if state.dashboard_path is None or not state.dashboard_path.exists():
+        with st.spinner("Adding up the clean tables..."):
+            try:
+                orchestrator.export_dashboard(state)
+            except ValueError as e:
+                st.error(str(e))
+                return
+    dashboard_dialog()
+
+
+PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+def analyses_panel() -> None:
+    """
+    Day 6: every analysis in this run (the first one and each follow-up), each with its own
+    report and deck, plus a combined report built from findings you pick across them.
+    """
+    state = ss.state
+    analyses = orchestrator.all_analyses(state)
+    if len(analyses) < 2 and not state.analyses:
+        return
+    st.subheader("Your analyses")
+    st.caption("Each analysis keeps its own findings, report and deck. Start another from \"Investigate further\" "
+               "on the findings page; nothing here is replaced.")
+    for a in analyses:
+        current = a.number == state.analysis_number and a.analysis is state.analysis
+        stale = a.note or ("built on earlier cleaning" if a.cleaning_version != state.cleaning_version else "")
+        with st.container(border=True):
+            st.markdown(f"**Analysis {a.number}{' (current)' if current else ''}:** {a.question}  \n"
+                        f"{len(a.analysis.result.findings)} findings"
+                        + (f" · _{stale}_" if stale else ""))
+            c1, c2, c3, _ = st.columns([1, 1, 1.2, 0.8])
+            if a.report_path is not None and a.report_path.exists():
+                c1.download_button("Report (HTML)", data=a.report_path.read_bytes(), key=f"ra_{a.number}",
+                                   file_name=f"report_{state.run_id}_analysis_{a.number}.html", mime="text/html")
+            else:
+                c1.caption("No report built for this one.")
+            if not current and c3.button("Work on this analysis", key=f"switch_{a.number}",
+                                         help="Make this the current analysis, e.g. to build its report. The "
+                                              "current one is saved here first; nothing is lost."):
+                orchestrator.switch_to(state, a.number)
+                go_to("findings")
+                st.rerun()
+            if a.slides_path is not None and a.slides_path.exists():
+                c2.download_button("Deck (.pptx)", data=a.slides_path.read_bytes(), key=f"sa_{a.number}",
+                                   file_name=f"report_{state.run_id}_analysis_{a.number}.pptx", mime=PPTX_MIME)
+
+    with st.expander("Build a combined report from several analyses", expanded=bool(ss.get("story_plan"))):
+        story_tab, manual_tab = st.tabs(["Let Claude build the story", "I'll pick the order"])
+        with story_tab:
+            story_builder(analyses)
+        with manual_tab:
+            st.caption("Pick findings from any analysis. The combined report and deck use them exactly as approved, "
+                       "with their charts, tables and summaries. No new AI text, so no cost and nothing new to check.")
+            options = {f"Analysis {a.number}, finding {n}: {f.headline}": (a.number, n)
+                       for a in analyses for n, f in enumerate(a.analysis.result.findings, start=1)}
+            picked = st.multiselect("Findings, in the order they should appear", list(options), key="combined_picks")
+            if st.button("Build the combined report", type="primary", disabled=not picked):
+                from reports.combined import build_combined
+                state.combined_paths = build_combined(state, analyses, [options[p] for p in picked])
+        if state.combined_paths and all(p.exists() for p in state.combined_paths):
+            html, pptx = state.combined_paths
+            k1, k2, _ = st.columns([1, 1, 2])
+            k1.download_button("Combined report (HTML)", data=html.read_bytes(), mime="text/html",
+                               file_name=f"combined_report_{state.run_id}.html")
+            k2.download_button("Combined deck (.pptx)", data=pptx.read_bytes(), mime=PPTX_MIME,
+                               file_name=f"combined_report_{state.run_id}.pptx")
+
+
+def story_builder(analyses: list) -> None:
+    """
+    Day 6, story mode. Claude proposes the storyline (main question, order, roles, what to leave out);
+    you review and adjust it here; only then is the combined report built. Like the other checkpoints:
+    the AI proposes, you decide.
+    """
+    from agents.story_agent import plan_problems, propose_story, revise_story
+    from schemas.story import ROLES, DroppedFinding, StoryItem, StoryPlan
+
+    state = ss.state
+    st.caption("Claude reads every analysis and proposes one storyline: the main problem first, then the "
+               "follow-ups that explain it. Findings that add nothing are left out (listed under \"Also checked\" "
+               "in the data notes). Unrelated analyses become separate tabs. You review it before anything is built. "
+               "One AI call, about a cent with Haiku. Numbers stay exactly as approved.")
+    if st.button("Propose a storyline", type="primary" if not ss.get("story_plan") else "secondary"):
+        with st.spinner("Claude is arranging the findings into a story..."):
+            try:
+                plan, problems = propose_story(analyses, get_llm(), state.logger, model=analysis_model())
+            except LLMError as e:
+                plan, problems = None, [str(e)]
+        ss.story_plan, ss.story_problems = plan, problems
+        ss.story_version = ss.get("story_version", 0) + 1
+    plan: StoryPlan | None = ss.get("story_plan")
+    if plan is None:
+        if ss.get("story_problems"):
+            st.warning("Claude's storyline didn't pass the checks, so nothing was built. Use \"I'll pick the order\" "
+                       "instead, or try again. Problems: " + " ".join(ss.story_problems))
+        return
+
+    sv = ss.get("story_version", 0)
+    by_number = {a.number: a for a in analyses}
+    headline = lambda a, f: by_number[a].analysis.result.findings[f - 1].headline
+    verdict = ("one story: a main question and its follow-ups" if plan.relationship == "one_story" else
+               "separate topics: an Overview tab plus one tab per topic")
+    st.markdown(f"**Claude's verdict:** {verdict}. Main question: Analysis {plan.main_analysis}.")
+    relationship = st.radio("Layout", ["one_story", "separate_topics"], horizontal=True, key=f"st_rel_{sv}",
+                            index=0 if plan.relationship == "one_story" else 1,
+                            format_func=lambda r: "One story" if r == "one_story" else "Separate topics (tabs)")
+    title = st.text_input("Title", plan.title, key=f"st_title_{sv}")
+    summary = st.text_area("Summary", plan.summary, key=f"st_sum_{sv}", height=fit_height(plan.summary))
+
+    st.markdown("**The storyline.** Ticked findings are in the story, in this order (change the numbers to "
+                "reorder). Claude left the unticked ones out, with its reason under each; tick one to bring it in.")
+    groups, dropped, picks = [], [], []
+    left_out = {(d.analysis, d.finding): d for d in plan.dropped}
+    last = len(plan.groups) - 1
+    for g_i, g in enumerate(plan.groups):
+        if relationship == "separate_topics" or len(plan.groups) > 1:
+            st.markdown(f"_{g.topic}_: {g.question}")
+        entries = [(item, True) for item in g.items]
+        if g_i == last:   # the left-out findings sit in the same list, unticked, at the end
+            entries += [(StoryItem(analysis=d.analysis, finding=d.finding, role="follow_up"), False) for d in plan.dropped]
+        rows = []
+        for i_i, (item, start) in enumerate(entries):
+            c0, c1, c2 = st.columns([1, 6, 2])
+            pos = c0.number_input("Order", 1, 99, i_i + 1, key=f"st_pos_{sv}_{g_i}_{i_i}", label_visibility="collapsed")
+            keep = c1.checkbox(f"Analysis {item.analysis}, finding {item.finding}: {headline(item.analysis, item.finding)}",
+                               value=start, key=f"st_keep_{sv}_{g_i}_{i_i}")
+            c2.caption(ROLES[item.role] if start else "Left out")
+            if not start:
+                c1.caption(f"Why left out: {left_out[(item.analysis, item.finding)].reason}")
+            elif item.link:
+                c1.caption(f"Lead-in: {item.link}")
+            if keep:
+                rows.append((pos, i_i, item))
+            else:
+                dropped.append(left_out.get((item.analysis, item.finding)) or
+                               DroppedFinding(analysis=item.analysis, finding=item.finding, reason="the reviewer left it out"))
+        ordered = [it for _, _, it in sorted(rows, key=lambda r: (r[0], r[1]))]
+        picks += [(it.analysis, it.finding) for it in ordered]
+        groups.append(g.model_copy(update={"items": ordered}))
+    edited = plan.model_copy(update={"relationship": relationship, "title": title.strip() or plan.title,
+                                     "summary": summary.strip() or plan.summary,
+                                     "groups": [g for g in groups if g.items] or groups, "dropped": dropped})
+    if relationship == "one_story" and len(edited.groups) > 1:   # one story: one group, in the order shown
+        edited.groups = [edited.groups[0].model_copy(update={"items": [i for g in edited.groups for i in g.items]})]
+    problems = plan_problems(edited, analyses, check_digits=False)
+    # Ticking or unticking changes what the story is about, so the words must be rewritten around it.
+    changed = set(picks) != {(i.analysis, i.finding) for g in plan.groups for i in g.items}
+    if changed:
+        st.info("You changed which findings are in the story. Update the story so the title, summary and "
+                "lead-ins fit your selection (one short AI call); then approve.")
+        if st.button("Update the story", type="primary", disabled=not picks):
+            with st.spinner("Claude is rewriting the story around your selection..."):
+                try:
+                    new, issues = revise_story(analyses, edited, picks, get_llm(), state.logger, model=analysis_model())
+                except LLMError as e:
+                    new, issues = None, [str(e)]
+            if new is None:
+                st.error("The rewritten story didn't pass the checks: " + " ".join(issues))
+            else:
+                ss.story_plan = new
+                ss.story_version = sv + 1
+                st.rerun()
+    if problems:
+        st.error(" ".join(problems))
+    if st.button("Approve the storyline and build", type="primary" if not changed else "secondary",
+                 disabled=bool(problems) or changed):
+        from reports.combined import build_story
+        with st.spinner("Building the combined report and deck..."):
+            state.combined_paths = build_story(state, analyses, edited)
+        st.success("Built. Download it below.")
 
 
 def stage_report() -> None:
@@ -1203,15 +1475,21 @@ def stage_report() -> None:
     if ss.get("report_ready") and state.report_path is not None:
         st.success(f"Report built: {state.report_path.name} in runs/{state.run_id}/. Open it in a browser; "
                    "Ctrl+P (Cmd+P on a Mac) saves it as a PDF.")
-        d1, d2 = st.columns(2)
+        d1, d2, d3 = st.columns(3)
         d1.download_button("Download the report (HTML)", data=state.report_path.read_bytes(),
                            file_name=f"report_{state.run_id}.html", mime="text/html")
         if state.slides_path is not None:
             d2.download_button("Export to PowerPoint (.pptx)", data=state.slides_path.read_bytes(),
                                file_name=f"report_{state.run_id}.pptx",
                                mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                               help="A title slide, a summary slide, then one slide per finding with its chart, "
-                                    "table and takeaway. The charts are real PowerPoint charts you can restyle.")
+                               help="A business deck: title, executive summary, one slide per finding with its "
+                                    "chart and what it means, next steps, and an appendix with the tables. The "
+                                    "charts are real PowerPoint charts you can restyle.")
+        if d3.button("📊 Open dashboard", help="Explore the clean data (KPIs, trends, breakdowns, filters) while you "
+                                              "read the report. Built by code, no AI cost."):
+            open_dashboard()
+
+    analyses_panel()
 
     ask_claude_box("Checkpoint 4: the report", report_page_text())
 
@@ -1233,5 +1511,10 @@ def stage_report() -> None:
 
 ss.reached = max(ss.get("reached", 0), list(STAGES).index(ss.stage))
 sidebar()
+_n = list(STAGES).index(ss.stage) + 1
+st.markdown(f"<div class='brand'><b>ANALYTICS AGENT</b><span>Step {_n} of {len(STAGES)}"
+            + (f" · run {ss.state.run_id}" if "state" in ss else "") + "</span></div>"
+            f"<div class='progress-line'><div style='width:{100 * _n / len(STAGES):.0f}%'></div></div>",
+            unsafe_allow_html=True)
 {"load": stage_load, "profile": stage_profile, "semantic": stage_semantic, "cleaning": stage_cleaning,
  "done": stage_done, "ask": stage_ask, "plan": stage_plan, "findings": stage_findings, "report": stage_report}[ss.stage]()

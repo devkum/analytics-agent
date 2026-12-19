@@ -27,6 +27,6 @@ def test_run_day4_writes_the_report(tmp_path, monkeypatch, capsys):
     run_day4.main()
     out = capsys.readouterr().out
     assert "PUNE DROVE THE DROP" in out and "Report:" in out
-    assert list((tmp_path / "runs").glob("*/report.html"))
-    assert list((tmp_path / "runs").glob("*/report.pptx"))      # Day 5: the PowerPoint version
+    assert list((tmp_path / "runs").glob("*/report_1.html"))
+    assert list((tmp_path / "runs").glob("*/report_1.pptx"))      # Day 5: the PowerPoint version
     assert list((tmp_path / "runs").glob("*/dashboard.html"))   # Day 5: the dashboard

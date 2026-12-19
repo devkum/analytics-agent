@@ -70,3 +70,28 @@ def test_fill_only_for_empty_cells_and_your_own_sql_is_guarded(demo):
     assert filled.error == "" and "'O''Unknown'" in filled.sql   # a quote typed by a person can't break the SQL
     bad = build_step(n, nulls, "sql", state.profiles, sql="DELETE FROM {input}", db_path=state.db_path)
     assert bad.error                                              # same guard as Claude's SQL
+
+
+def test_claude_recommends_an_action_and_code_checks_it(tiny_context):
+    """Day 6: a recommendation per issue is kept only if that action makes sense for the issue."""
+    from agents.quality_agent import explain_issues
+    from schemas.quality import DQIssue, DQReport
+    from tests.fakes import FakeLLM
+    issues = [DQIssue(check="nulls", table="orders", column="city", severity="medium", rows_affected=3,
+                      pct_affected=1.0, description="empty"),
+              DQIssue(check="negative_values", table="orders", column="amount", severity="low", rows_affected=2,
+                      pct_affected=0.5, description="negative"),
+              DQIssue(check="duplicate_rows", table="orders", severity="high", rows_affected=4, pct_affected=1.2,
+                      description="dupes")]
+    report = DQReport(issues=issues, checks_run=[], quality_score=90, score_by_table={}, total_cells=1,
+                      weighted_bad_cells=0)
+    llm = FakeLLM(answers=[{"items": [
+        {"issue_number": 1, "explanation": "e", "recommended_action": "fill", "fill_value": "Unknown",
+         "action_reason": "Keeps the revenue in totals."},
+        {"issue_number": 2, "explanation": "e", "recommended_action": "fill", "fill_value": "0"},   # fill: not for negatives
+        {"issue_number": 3, "explanation": "e", "recommended_action": "exclude", "action_reason": "Exact copies."},
+    ]}])
+    explain_issues(report, tiny_context, llm)
+    assert (issues[0].recommended_action, issues[0].recommended_value) == ("fill", "Unknown")
+    assert issues[1].recommended_action == ""            # rejected by code: fill only applies to empty cells
+    assert issues[2].recommended_action == "exclude" and issues[2].recommendation_reason == "Exact copies."
