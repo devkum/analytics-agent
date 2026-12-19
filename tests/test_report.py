@@ -165,11 +165,11 @@ def test_powerpoint_export(state):
     texts = lambda slide: " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
     titles = [texts(s) for s in deck.slides]
     assert "Pune drove November" in titles[0]                             # title slide: the main conclusion
-    assert "Executive summary" in titles[1] and "Revenue" in titles[1]    # summary with the KPI cards
+    assert "EXECUTIVE SUMMARY" in titles[1] and "Revenue" in titles[1]    # summary with the KPI cards
     finding = deck.slides[3]
-    assert texts(finding).startswith("Pune lost the most revenue")       # the action title, no full stop
+    assert texts(finding).startswith("FINDING 2 Pune lost the most revenue")   # label, then the action title
     assert "Pune lost the most revenue." not in texts(finding)
-    assert "What it means" in texts(finding)
+    assert "WHAT IT MEANS" in texts(finding)
     assert any("Recommended next steps" in t for t in titles)
     assert any("Appendix" in t for t in titles) and any("Data notes and method" in t for t in titles)
     charts_on = [sh for sh in finding.shapes if sh.has_chart]
@@ -182,7 +182,7 @@ def test_powerpoint_export(state):
     # Day 6: a finding that splits the change by city gets a "where the losses / gains came from" slide
     assert any("Where the losses came from" in t and "Where the gains came from" in t for t in titles)
     # every page but the navy title and divider slides carries a page number in the footer
-    assert " 2 " in texts(deck.slides[1])
+    assert " 02" in texts(deck.slides[1])
     # Space Grotesk titles, Inter text, whole-EMU positions, and negative bars that stay coloured
     fonts = {r.font.name for s in deck.slides for sh in s.shapes if sh.has_text_frame
              for p in sh.text_frame.paragraphs for r in p.runs}
