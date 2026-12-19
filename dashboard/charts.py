@@ -11,25 +11,34 @@ segment on the x axis, change on the y axis". This file:
                     Claude's pick fails the check, and as the choices you can
                     switch between at checkpoint 4.
   chart_rows()      the rows the chart will draw (at most MAX_BARS for bar charts)
+  bridge()          (Day 6) the bars of a bridge (waterfall): start total, each
+                    driver, "Other", end total. Shared with the PowerPoint export.
   build_figure()    the Plotly figure, drawn from those rows only
 
 Because every chart is drawn from a tool result, a chart can never show a
 number that didn't come out of a query. Analogy: Claude picks the chart type
 in Excel's "Insert chart" menu and selects the columns; it can't type into the cells.
 
-Colours follow the dataviz palette: blue for the first series, orange for the
-second, and blue (up) / red (down) for waterfall steps. Hovering any bar or
-point shows its value, written the same way as everywhere else (97.4M, -6.3%).
+Day 6 look, the same in the app, the report and the deck (reports/slides.py):
+  - a muted corporate palette: navy for totals and the current period, slate grey
+    for context, and ONE highlight colour for the thing that matters (the biggest
+    driver of a change), so the eye goes straight to it
+  - charts sized to their content: a two-bar comparison is a small chart with slim
+    bars, a twelve-bar breakdown a wide one (figure_size)
+  - months written as people write them ("Oct 2026", not "2026-10")
+  - the trend line marks its turning point; bridges start at the old total and end
+    at the new one
 
-Day 5: the app draws these with theme=None (see app.py), so Streamlit no longer
-repaints them with its own theme, and the hover box sets its text colour
-explicitly. PLOTLY_CONFIG below makes the camera icon download a sharp PNG
-named after the chart, ready to paste into slides.
+Hovering any bar or point shows its value, written the same way as everywhere
+else (97.4M, -6.3%, -9.9 pts). The app draws these with theme=None, so
+Streamlit doesn't repaint them, and PLOTLY_CONFIG makes the camera icon
+download a sharp PNG named after the chart.
 """
 
 import plotly.graph_objects as go
 
-from core.formatting import format_value
+from core.formatting import format_change, format_period, format_value
+from core.naming import label, words
 from schemas.context import DatasetContext
 from schemas.report import ChartSpec
 from tools.base import ToolResult
@@ -37,42 +46,59 @@ from tools.base import ToolResult
 MAX_BARS = 12  # more than this and a bar chart stops being readable
 
 
-def plotly_config(title: str = "chart") -> dict:
+def plotly_config(title: str = "chart", responsive: bool = True) -> dict:
     """
     Settings for the chart toolbar. The camera icon downloads the chart as a PNG at
     twice screen resolution, named after its title, so it stays sharp on a slide.
     """
     name = "".join(ch if ch.isalnum() else "_" for ch in title.lower()).strip("_")[:60] or "chart"
-    return {"displaylogo": False, "responsive": True, "displayModeBar": True,
+    return {"displaylogo": False, "responsive": responsive, "displayModeBar": True,
             "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d"],
             "toImageButtonOptions": {"format": "png", "filename": name, "scale": 2}}
 
-BLUE, ORANGE, RED, GREY = "#257de0", "#f47230", "#ec4647", "#8a8a8a"
-TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
+# The Day 6 palette (also used by reports/slides.py). One highlight colour only.
+NAVY, SLATE, LIGHT, ACCENT = "#14213D", "#9AA1AC", "#C9CDD3", "#F08A24"
+ACCENT_TEXT = "#A8500A"   # orange dark enough to read as small text
+TEXT, MUTED, GRID = "#3A4558", "#6A7179", "#E2E0D8"
+FONT = "Inter, Segoe UI, Helvetica, Arial, sans-serif"
+BRIDGE_DRIVERS = 5   # a bridge shows the 5 biggest movers and folds the rest into "Other"
 
 
 # ---------------------------------------------------------------------------
 # Which chart fits which tool result
 # ---------------------------------------------------------------------------
 
-def default_spec(finding: int, call_id: str, result: ToolResult) -> ChartSpec | None:
-    """The chart code would pick for this kind of result, or None if it has nothing to draw."""
+def default_spec(finding: int, call_id: str, result: ToolResult, question_type: str = "driver") -> ChartSpec | None:
+    """
+    The chart code would pick for this kind of result, or None if it has nothing to draw.
+    Day 6: the kind of question decides how a breakdown is shown: a bridge for
+    "why did it change", a ranking of the latest values for a comparison.
+    """
     if result.error or not result.rows:
         return None
-    m = result.args.get("metric", "")
+    m = humanize_name(result.args.get("metric", ""))
+    dim = words(str(result.args.get("dimension", "")).split(".")[-1])
+    a, b = format_period(result.args.get("period_a", "")), format_period(result.args.get("period_b", ""))
+    breakdown = (("bar", "segment", ["value_b"], f"{m} by {dim}, {b}") if question_type in ("comparison", "snapshot")
+                 else ("waterfall", "segment", ["change"], f"What moved {words(result.args.get('metric', ''))} from {a} to {b}"))
     choices = {
-        "compare_periods": ("bar", "period", ["value"], f"{m}: {result.args.get('period_a')} vs {result.args.get('period_b')}"),
-        "breakdown_by": ("bar", "segment", ["value_a", "value_b"], f"{m} by {result.args.get('dimension')}"),
+        "compare_periods": ("bar", "period", ["value"], f"{m}: {a} vs {b}"),
+        "breakdown_by": breakdown,
         "decompose_metric": ("waterfall", "component", ["effect_on_total"],
-                             f"What moved {result.args.get('total_metric')}: count vs average"),
+                             f"{humanize_name(result.args.get('total_metric', ''))}: volume vs value, {a} to {b}"),
         "trend": ("line", "period", ["value"], f"{m} per {result.args.get('grain')}"),
         "distribution": ("bar", "from", ["row_count"], f"Spread of {result.args.get('column')}"),
-        "top_n": ("bar", "segment", ["value"], f"{result.args.get('order', 'top').title()} {result.args.get('dimension')} by {m}"),
+        "top_n": ("bar", "segment", ["value"], f"{result.args.get('order', 'top').title()} {dim} by {words(result.args.get('metric', ''))}"),
     }
     chart_type, x, y, title = choices.get(result.tool, ("table", result.columns[0], [], f"Result of {call_id}"))
     if not all(c in result.columns for c in [x, *y]):
         chart_type, x, y = "table", result.columns[0], []
     return ChartSpec(finding=finding, chart_type=chart_type, source=call_id, x=x, y=y, title=title)
+
+
+def humanize_name(name: str) -> str:
+    """avg_order_value -> Avg order value, mrr -> MRR (see core/naming.py)."""
+    return label(name)
 
 
 def is_number(v) -> bool:
@@ -106,13 +132,26 @@ def check_spec(spec: ChartSpec, results: dict[str, ToolResult], cited: set[str] 
 def chart_rows(spec: ChartSpec, result: ToolResult) -> list[dict]:
     """The rows the chart draws. Bar charts keep the first MAX_BARS (tools already sort the biggest first)."""
     rows = result.rows
+    if spec.chart_type == "bar" and len(spec.y) == 1 and spec.x == "segment" and not is_change(spec.y[0]):
+        # a ranking reads best biggest first (Day 6)
+        rows = sorted(rows, key=lambda r: r.get(spec.y[0]) if is_number(r.get(spec.y[0])) else float("-inf"),
+                      reverse=True)
     if spec.chart_type in ("bar", "waterfall"):
         rows = rows[:MAX_BARS]
+    if spec.chart_type == "line":   # a part-covered first or last period would draw a fake collapse (Day 6)
+        partial = set(result.summary.get("partial_periods_left_out", []))
+        rows = [r for r in rows if r.get(spec.x) not in partial]
     return rows
+
+
+def is_change(column: str) -> bool:
+    return any(w in column for w in ("change", "effect", "contribution"))
 
 
 def unit_for(spec: ChartSpec, result: ToolResult, context: DatasetContext | None = None) -> str:
     """The unit for a chart's value labels: % for pct columns, count for row counts, otherwise the metric's unit."""
+    if any(c.endswith("_pts") for c in spec.y):
+        return "pts"
     if any("pct" in c for c in spec.y):
         return "percent"
     if any(c in ("row_count", "rows_a", "rows_b") for c in spec.y):
@@ -122,29 +161,119 @@ def unit_for(spec: ChartSpec, result: ToolResult, context: DatasetContext | None
 
 
 # ---------------------------------------------------------------------------
+# Day 6: bridges (waterfalls)
+# ---------------------------------------------------------------------------
+
+def bridge(spec: ChartSpec, result: ToolResult) -> list[dict]:
+    """
+    The bars of a bridge, in order: [{label, value, kind, base, top}] where kind is
+    "total" (start and end) or "step", and base/top are where the bar floats.
+
+      decompose_metric:  Oct total -> volume effect -> value effect -> Nov total
+      breakdown_by:      Oct total -> 5 biggest movers -> Other -> Nov total
+                         (or, without totals, each segment's change then the net change)
+
+    The biggest step is flagged key=True: it gets the highlight colour.
+    """
+    rows = result.rows
+    col = spec.y[0]
+    start, end = result.summary.get("total_a"), result.summary.get("total_b")
+    steps = [(str(r.get(spec.x)), r.get(col) or 0) for r in rows]
+    if result.tool == "decompose_metric":
+        count, total = result.args.get("count_metric", ""), result.args.get("total_metric", "")
+        noun = words(count.replace("_count", "").replace("count_", "")) or "row"
+        names = [f"Volume<br>(number of {noun}s)", f"Value<br>({words(total)} per {noun})"]
+        steps = [(names[i] if i < 2 else label, v) for i, (label, v) in enumerate(steps)]
+    elif len(steps) > BRIDGE_DRIVERS + 1:
+        rest = steps[BRIDGE_DRIVERS:]
+        steps = steps[:BRIDGE_DRIVERS] + [(f"Other ({len(rest)})", sum(v for _, v in rest))]
+    bars = []
+    if is_number(start) and is_number(end):
+        level = start
+        bars.append({"label": format_period(result.args.get("period_a", "")) or "Before", "value": start,
+                     "kind": "total", "base": 0, "top": start})
+        for label, v in steps:
+            bars.append({"label": label, "value": v, "kind": "step", "base": min(level, level + v),
+                         "top": max(level, level + v)})
+            level += v
+        bars.append({"label": format_period(result.args.get("period_b", "")) or "After", "value": end,
+                     "kind": "total", "base": 0, "top": end})
+    else:
+        level = 0.0
+        for label, v in steps:
+            bars.append({"label": label, "value": v, "kind": "step", "base": min(level, level + v),
+                         "top": max(level, level + v)})
+            level += v
+        bars.append({"label": "Net change", "value": level, "kind": "total", "base": min(0, level), "top": max(0, level)})
+    step_bars = [b for b in bars if b["kind"] == "step" and not b["label"].startswith("Other")]
+    key = max(step_bars, key=lambda b: abs(b["value"]), default=None)
+    for b in bars:
+        b["key"] = b is key
+    return bars
+
+
+def bridge_range(bars: list[dict]) -> tuple[float, float] | None:
+    """
+    A y-axis range that zooms in on the steps when the totals dwarf them (an 87M
+    total with 1M steps would otherwise show flat steps). None means start at zero.
+    """
+    totals = [b for b in bars if b["kind"] == "total"]
+    if not totals or any(b["top"] <= 0 for b in totals):
+        return None
+    lo = min(b["base"] for b in bars if b["kind"] == "step") if any(b["kind"] == "step" for b in bars) else 0
+    lo = min(lo, min(b["top"] for b in totals))
+    hi = max(b["top"] for b in bars)
+    if lo < 0.5 * hi:
+        return None
+    pad = 0.35 * (hi - lo) or 0.05 * hi
+    return max(0, lo - pad), hi + 0.25 * pad
+
+
+def figure_size(spec: ChartSpec, n: int) -> tuple[int | None, int]:
+    """
+    (width in px, height in px). Bars get a width that grows with their number, so
+    two bars make a small chart with slim bars and twelve bars a wide one. Lines
+    use the full width (None).
+    """
+    if spec.chart_type == "line":
+        return None, 340
+    width = int(min(900, max(520 if spec.chart_type == "waterfall" else 380, 170 + 72 * n)))
+    return width, 320 if n <= 3 else 360
+
+
+def bar_gap(n: int) -> float:
+    """Space between bars as a share of each slot: more space when there are few bars, so they stay slim."""
+    return 0.6 if n <= 2 else 0.5 if n <= 4 else 0.35
+
+
+# ---------------------------------------------------------------------------
 # Drawing
 # ---------------------------------------------------------------------------
 
 def series_name(column: str, result: ToolResult) -> str:
-    """value_a -> the period it stands for (e.g. 2026-10), so the legend says what each colour is."""
+    """value_a -> the period it stands for, written for people (Oct 2026), so the legend says what each colour is."""
     names = {"value_a": result.args.get("period_a"), "value_b": result.args.get("period_b")}
-    return str(names.get(column) or column)
+    name = names.get(column)
+    return format_period(name) if name else humanize_name(column)
 
 
-def style(fig: go.Figure, spec: ChartSpec, unit: str, legend: bool) -> go.Figure:
+def style(fig: go.Figure, spec: ChartSpec, unit: str, legend: bool, n: int = 0) -> go.Figure:
+    width, height = figure_size(spec, n)
     fig.update_layout(
         title={"text": spec.title, "font": {"size": 15, "color": TEXT}, "x": 0, "xanchor": "left"},
-        template="plotly_white", height=360, margin={"l": 10, "r": 10, "t": 50, "b": 10},
-        font={"family": "Inter, Segoe UI, Helvetica, Arial, sans-serif", "size": 12, "color": MUTED},
+        template="plotly_white", height=height, width=width, autosize=width is None,
+        margin={"l": 10, "r": 10, "t": 56, "b": 10},
+        font={"family": FONT, "size": 12, "color": MUTED},
         showlegend=legend, legend={"orientation": "h", "y": 1.02, "x": 1, "xanchor": "right", "yanchor": "bottom"},
-        barcornerradius=4, bargap=0.3, bargroupgap=0.08,
+        barcornerradius=3, bargap=bar_gap(n), bargroupgap=0.1,
         # Hover box: white with dark text, set explicitly. Without a text colour, a dark app theme
         # makes the text white too, and the box looks blank.
         hoverlabel={"bgcolor": "white", "bordercolor": GRID, "font": {"color": TEXT, "size": 12}},
-        paper_bgcolor="white", plot_bgcolor="white",
+        paper_bgcolor="white", plot_bgcolor="white", uniformtext={"minsize": 9, "mode": "hide"},
     )
-    fig.update_xaxes(showgrid=False, linecolor=GRID, type="category")
-    fig.update_yaxes(gridcolor=GRID, zerolinecolor="#bdbdbd", ticksuffix="%" if unit == "percent" else "")
+    fig.update_xaxes(showgrid=False, linecolor=GRID, type="category", tickfont={"color": MUTED})
+    fig.update_yaxes(gridcolor=GRID, zerolinecolor="#BDC5CE", showticklabels=spec.chart_type == "line",
+                     ticksuffix="%" if unit == "percent" else "")
     return fig
 
 
@@ -156,45 +285,82 @@ def build_figure(spec: ChartSpec, result: ToolResult, unit: str = "") -> go.Figu
     if spec.chart_type == "table":
         return None
     rows = chart_rows(spec, result)
-    x = [str(r.get(spec.x)) for r in rows]
+    grain = result.args.get("grain", "")
+    x = [format_period(r.get(spec.x), grain) if spec.x == "period" else str(r.get(spec.x)) for r in rows]
+    dates = spec.chart_type == "line" and spec.x == "period" and grain in ("day", "week")
     label = lambda v: format_value(v, unit) if is_number(v) else ""
+    change_label = lambda v: format_change(v, unit) if is_number(v) else ""
 
     if spec.chart_type == "line":
         y = [r.get(spec.y[0]) for r in rows]
-        fig = go.Figure(go.Scatter(x=x, y=y, mode="lines+markers", line={"color": BLUE, "width": 2},
-                                   marker={"size": 8}, name=spec.y[0], customdata=[label(v) for v in y],
-                                   hovertemplate="%{x}<br>%{customdata}<extra></extra>"))
-        return style(fig, spec, unit, legend=False)
+        names = x
+        if dates:   # many days or weeks: a real date axis, so Plotly spaces the labels out
+            x = [str(r.get(spec.x)) for r in rows]
+        fig = go.Figure(go.Scatter(x=x, y=y, mode="lines+markers", line={"color": NAVY, "width": 2},
+                                   marker={"size": 6 if len(y) > 12 else 7, "color": NAVY}, name=spec.y[0],
+                                   customdata=[[n, label(v)] for n, v in zip(names, y)],
+                                   hovertemplate="%{customdata[0]}<br>%{customdata[1]}<extra></extra>"))
+        # the turning point, worked out by the trend tool: the biggest move, in the highlight colour
+        turn = result.summary.get("biggest_move_period")
+        if turn is not None and spec.y[0] == "value":
+            i = next((k for k, r in enumerate(rows) if r.get("period") == turn), None)
+            if i is not None:
+                fig.add_trace(go.Scatter(x=[x[i]], y=[y[i]], mode="markers", marker={"size": 11, "color": ACCENT},
+                                         hoverinfo="skip", showlegend=False))
+                fig.add_annotation(x=x[i], y=y[i], text=f"Biggest move: {change_label(result.summary.get('biggest_move'))}",
+                                   showarrow=True, arrowhead=0, arrowcolor=ACCENT, ay=-36, ax=-30,
+                                   font={"color": ACCENT_TEXT, "size": 12})
+        fig = style(fig, spec, unit, legend=False, n=len(rows))
+        if dates:
+            fig.update_xaxes(type="date", tickformat="%d %b %Y" if grain == "day" else "%d %b", nticks=10)
+        return fig
 
     if spec.chart_type == "waterfall":
-        y = [r.get(spec.y[0]) or 0 for r in rows]
-        measure, xs, ys = ["relative"] * len(y), list(x), list(y)
-        start, end = result.summary.get("total_a"), result.summary.get("total_b")
-        if is_number(start) and is_number(end):   # decompose_metric: start total -> effects -> end total
-            xs = [series_name("value_a", result) or "before", *xs, series_name("value_b", result) or "after"]
-            ys, measure = [start, *ys, end], ["absolute", *measure, "total"]
-        else:                                     # breakdown_by etc.: each segment's change, then the net change
-            net = "Net change" if len(result.rows) <= MAX_BARS else f"Net of these {MAX_BARS}"
-            xs, ys, measure = [*xs, net], [*ys, 0], [*measure, "total"]
-        fig = go.Figure(go.Waterfall(
-            x=xs, y=ys, measure=measure, text=[label(v) if m != "total" or is_number(end) else "" for v, m in zip(ys, measure)],  # plotly adds up the net bar itself
-            textposition="outside", connector={"line": {"color": GRID}},
-            increasing={"marker": {"color": BLUE}}, decreasing={"marker": {"color": RED}},
-            totals={"marker": {"color": GREY}},
-            customdata=[label(sum(ys[:-1])) if m == "total" and not is_number(end) else label(v)
-                        for v, m in zip(ys, measure)],
-            hovertemplate="%{x}<br>%{customdata}<extra></extra>",
+        bars = bridge(spec, result)
+        colours = [NAVY if b["kind"] == "total" else ACCENT if b["key"] else SLATE for b in bars]
+        texts = [label(b["value"]) if b["kind"] == "total" else change_label(b["value"]) for b in bars]
+        fig = go.Figure(go.Bar(
+            x=[b["label"] for b in bars], y=[b["top"] - b["base"] for b in bars], base=[b["base"] for b in bars],
+            marker_color=colours, text=texts, textposition="outside", cliponaxis=False,
+            textfont={"color": TEXT}, customdata=texts, hovertemplate="%{x}<br>%{customdata}<extra></extra>",
         ))
-        return style(fig, spec, unit, legend=False)
+        # thin connector lines from the top of each bar to the start of the next
+        level = None
+        for i, b in enumerate(bars):
+            end_level = b["top"] if b["kind"] == "total" else (b["top"] if b["value"] >= 0 else b["base"])
+            if level is not None:
+                fig.add_shape(type="line", x0=i - 1 + 0.33, x1=i - 0.33, y0=level, y1=level,
+                              xref="x", yref="y", line={"color": "#BDC5CE", "width": 1, "dash": "dot"})
+            level = end_level
+        zoom = bridge_range(bars)
+        if zoom:
+            fig.update_yaxes(range=list(zoom))
+            fig.add_annotation(text="Axis does not start at zero", xref="paper", yref="paper", x=1, y=1.0,
+                               xanchor="right", yanchor="bottom", showarrow=False, font={"size": 10, "color": MUTED})
+        fig = style(fig, spec, unit, legend=False, n=len(bars))
+        fig.update_layout(bargap=0.35)
+        return fig
 
     # bar: one series gets value labels; two series side by side get a legend instead
     fig = go.Figure()
-    for col, colour in zip(spec.y, (BLUE, ORANGE)):
+    two = len(spec.y) > 1
+    for i, col in enumerate(spec.y):
         y = [r.get(col) for r in rows]
-        if len(spec.y) == 1 and "change" in col:   # a change: rises blue, falls red, like the waterfall
-            colour = [RED if is_number(v) and v < 0 else BLUE for v in y]
+        if two:                                   # before vs after: grey then navy
+            colour = SLATE if i == 0 else NAVY
+        elif is_change(col):                      # a change: the biggest mover in the highlight colour
+            biggest = max(range(len(y)), key=lambda k: abs(y[k]) if is_number(y[k]) else -1, default=None)
+            colour = [ACCENT if k == biggest else SLATE for k in range(len(y))]
+        elif spec.x == "period" and len(y) == 2:  # two periods: the earlier one in grey
+            colour = [SLATE, NAVY]
+        else:                                     # a ranking: the leader in navy, the rest grey
+            colour = [NAVY if k == 0 else SLATE for k in range(len(y))]
+        texts = [change_label(v) if is_change(col) else label(v) for v in y]
         fig.add_bar(x=x, y=y, name=series_name(col, result), marker_color=colour,
-                    text=[label(v) for v in y] if len(spec.y) == 1 else None, textposition="outside",
-                    customdata=[label(v) for v in y],
+                    text=None if two else texts, textposition="outside", cliponaxis=False,
+                    textfont={"color": TEXT}, customdata=texts,
                     hovertemplate=f"{series_name(col, result)}<br>%{{x}}: %{{customdata}}<extra></extra>")
-    return style(fig, spec, unit, legend=len(spec.y) > 1)
+    fig = style(fig, spec, unit, legend=two, n=len(rows) * (2 if two else 1) if two else len(rows))
+    if two:
+        fig.update_yaxes(showticklabels=True)
+    return fig

@@ -12,6 +12,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import config
+import orchestrator
 from data.generate_ecommerce import generate
 from tests.fakes import FakeLLM, text, tool
 from tests.test_pipeline import CLEANING, ECOMMERCE_CONTEXT
@@ -86,7 +87,7 @@ def test_click_through_every_stage(app):
     assert all(t.value for t in switches())
     switches()[3].set_value(False)   # leave the fourth off (= rejected)
     at.run()
-    assert any("Steps s4 will be skipped" in i.value for i in at.info)
+    assert any("Step 4 will be skipped" in i.value for i in at.info)
 
     click(at, "Apply the approved steps")
     assert at.title[0].value == "5. Clean data ready"
@@ -112,9 +113,8 @@ def test_click_through_every_stage(app):
     assert state.steps[-1].step_id == "u1" and state.steps[-1].output_table   # your action ran, last
     assert state.issue_actions[1]["action"] == "flag"
 
-    click(at, "Build the dashboard")  # Day 5: code-only export, no Claude call
+    click(at, "📊 Open dashboard")  # code-only, no Claude call; opens in a pop-up with its download button
     assert at.session_state["state"].dashboard_path.exists()
-    assert any(b.label == "Download the dashboard (HTML)" for b in at.get("download_button"))
 
     click(at, "Run tool")  # breakdown_by with example arguments
     assert not at.error
@@ -193,6 +193,30 @@ def test_report_checkpoint(app):
     assert "about 5 million" in state.report_path.read_text(encoding="utf-8")
     assert any(b.label == "Download the report (HTML)" for b in at.get("download_button"))
 
+    # Day 6 story mode: with two analyses, Claude proposes a storyline, you review it, then it is built.
+    saved = orchestrator.current_as_saved(state)
+    state.analyses, state.analysis_number = [saved], 2   # pretend this was analysis 1 and a follow-up ran
+    n = len(state.analysis.result.findings)
+    at.session_state["test_llm"].answers.append({
+        "relationship": "one_story", "main_analysis": 1, "title": "Pune drove the decline",
+        "summary": "Revenue fell because of Pune.",
+        "groups": [{"topic": "Revenue", "question": "Why did revenue fall?", "items": [
+            {"analysis": 1, "finding": 1, "role": "overall"},
+            {"analysis": 2, "finding": 1, "role": "follow_up", "link": "The follow-up looked closer."}]}],
+        "dropped": [{"analysis": a, "finding": f, "reason": "Repeats a stronger finding."}
+                    for a in (1, 2) for f in range(2, n + 1)]})
+    at.run()
+    click(at, "Propose a storyline")
+    assert any("Claude's verdict" in m.value for m in at.markdown)
+    click(at, "Approve the storyline and build")
+    html, pptx = state.combined_paths
+    assert html.exists() and pptx.exists() and "Pune drove the decline" in html.read_text(encoding="utf-8")
+    # Work on an earlier analysis again (e.g. to build its report): the current one is saved first.
+    click(at, "Work on this analysis")
+    state = at.session_state["state"]
+    assert at.title[0].value == "8. Findings" and state.analysis_number == 1
+    assert [a.number for a in state.analyses] == [2] and state.analyses[0].report_path is not None
+
 
 def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
     """Day 5: describe a metric, Claude defines it, code checks it, you add it to the metrics table."""
@@ -241,7 +265,7 @@ def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
     calls = at.session_state["test_llm"].calls
 
     # Viewing checkpoint 1 and approving it unchanged costs nothing and clears nothing.
-    click(at, "3. Semantic layer (checkpoint 1)")
+    click(at, "✓ 3. Semantic layer (checkpoint 1)")
     assert "Checkpoint 1" in at.title[0].value
     click(at, "Approve and continue")
     assert "Checkpoint 2" in at.title[0].value and not at.warning
@@ -261,3 +285,24 @@ def test_sidebar_steps_warn_only_when_a_change_makes_later_steps_stale(app):
     assert "Checkpoint 3" in at.title[0].value                            # the plan is kept, ready to run again
     assert any("Compare delivery partners." in m.value for m in at.markdown)   # your instruction, pre-filled
     assert '"step_reopened"' in state.logger.path.read_text()
+
+
+def test_open_dashboard_from_the_report_page(app):
+    """Day 6: an Open dashboard button next to the downloads builds the dashboard and opens it."""
+    at = app
+    for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
+                  "Apply the approved steps", "Continue: ask a question", "Propose an analysis plan",
+                  "Approve plan and run the analysis", "Continue: draft the report", "Approve and build the report"]:
+        click(at, label)
+    state = at.session_state["state"]
+    assert state.dashboard_path is None                      # never built on the clean data page
+    click(at, "📊 Open dashboard")
+    assert state.dashboard_path is not None and state.dashboard_path.exists()
+
+
+def test_saas_demo_loads(app, tmp_path, monkeypatch):
+    """Day 6: the second demo dataset loads from the same page, through the same pipeline."""
+    monkeypatch.setattr(config, "SAAS_DATA_DIR", tmp_path / "saas")
+    click(app, "Use the demo SaaS data")
+    assert [p.table_name for p in app.session_state["state"].profiles] == [
+        "accounts", "product_usage", "subscriptions", "support_tickets"]

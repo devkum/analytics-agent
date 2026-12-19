@@ -5,44 +5,53 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-  /* Light page, one accent colour. Print-friendly: Ctrl+P / Cmd+P saves it as a PDF. */
-  :root {
-    --text: #191919; --muted: #666666; --line: #e6e6e6; --panel: #f7f7f5;
-    --blue: #257de0; --red: #c93a3b; --green: #0a7d1f; --amber: #9a6700;
-  }
+  {{ fonts | safe }}
+  {{ base_css | safe }}
+  /* The deck's look: paper background, navy, one orange. Print-friendly: Ctrl+P / Cmd+P saves it as a PDF. */
   * { box-sizing: border-box; }
-  body { margin: 0; background: #fff; color: var(--text);
-         font: 15px/1.55 Inter, "Segoe UI", Helvetica, Arial, sans-serif; }
-  main { max-width: 920px; margin: 0 auto; padding: 40px 28px 80px; }
-  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 6px; }
-  h2 { font-size: 19px; margin: 40px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
-  h3 { font-size: 16px; margin: 0 0 6px; }
+  body { margin: 0; font-size: 15px; line-height: 1.6; }
+  main { max-width: 1080px; margin: 0 auto; padding: 44px 32px 80px; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 6px 0 8px; }
+  h2 { font-size: 24px; line-height: 1.25; margin: 4px 0 8px; }
+  h3 { font-size: 17px; margin: 0 0 8px; }
+  .section { margin-top: 44px; }
+  .lead { font-size: 16px; color: var(--muted); margin: 0 0 18px; max-width: 900px; }
   .meta, .note, .small { color: var(--muted); font-size: 13px; }
-  .question { background: var(--panel); border-left: 3px solid var(--blue); padding: 10px 14px; margin: 18px 0; }
-  .summary { font-size: 16.5px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 8px 0; }
-  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
-  .kpi .name { color: var(--muted); font-size: 13px; }
-  .kpi .value { font-size: 24px; font-weight: 600; }
-  .kpi .change.down { color: var(--red); } .kpi .change.up { color: var(--green); }
-  .finding { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 14px 0; break-inside: avoid; }
-  .badge { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 9px;
-           border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
-  .badge.established { color: var(--green); } .badge.likely { color: var(--amber); }
-  .badge.not_established { color: var(--muted); }
-  table.data { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
-  table.data th, table.data td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  table.data th { color: var(--muted); font-weight: 600; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .untraced { color: var(--red); font-weight: 600; }
-  details.sources summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 6px; }
-  .chart-title { font-weight: 600; margin: 12px 0 0; }
+  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
+  .grid > * { min-width: 0; } .chart-card .plotly-graph-div, .chart-card > div { max-width: 100%; }
+  .grid.even { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 800px) { .grid, .grid.even { grid-template-columns: 1fr; } }
+  ol.takeaways { list-style: none; padding: 0; margin: 10px 0 18px; counter-reset: t; }
+  ol.takeaways li { counter-increment: t; display: flex; gap: 12px; margin: 10px 0; font-weight: 600; color: var(--navy); }
+  ol.takeaways li::before { content: counter(t); flex: 0 0 26px; height: 26px; border-radius: 50%; background: var(--navy);
+       color: #fff; font: 700 13px "Space Grotesk", sans-serif; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .summary { font-size: 15.5px; margin: 6px 0 0; }
+  .kpi { display: flex; justify-content: space-between; align-items: flex-end; padding: 12px 0; border-bottom: 1px solid #2A3850; }
+  .kpi:last-child { border-bottom: 0; }
+  .kpi .name, .kpi .was { color: var(--quiet); font-size: 12.5px; } .kpi .was { text-align: right; }
+  .kpi .value { font: 700 28px "Space Grotesk", sans-serif; color: #fff; }
+  .kpi .change { font-weight: 700; text-align: right; } .kpi .change.down { color: var(--orange); }
+  .finding { margin-top: 48px; break-inside: avoid; }
+  .finding .chart-card { padding: 10px 14px; }
+  .meaning p { margin: 8px 0 0; }
+  .settle { margin-top: 14px; } .settle .eyebrow { color: var(--orange); }
+  .chip { float: right; font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 6px; padding: 1px 9px; }
+  .chip.established { color: var(--navy); } .chip.likely { color: var(--orange-text); } .chip.not_established { color: var(--muted); }
+  .tables { margin-top: 18px; }
+  table.data, .tables table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0; }
+  table.data th, .tables th { background: var(--band); color: var(--muted); font-weight: 600; padding: 7px 10px;
+       border-bottom: 1.5px solid var(--navy) !important; text-align: left; }
+  table.data td, .tables td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .untraced { color: #A8500A; font-weight: 600; }
+  .story-link { font-style: italic; color: var(--muted); margin: 4px 0 0; }
   ul { padding-left: 20px; } li { margin: 4px 0; }
-  details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
-  summary { cursor: pointer; font-weight: 600; }
-  pre { background: var(--panel); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+  details { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+  details.sources { margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+  pre { background: var(--band); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
   @media print {
-    main { padding: 0; max-width: none; }
+    body { background: #fff; } main { padding: 0; max-width: none; }
     details { border: none; padding: 0; } details > * { display: block; }
     h2 { break-after: avoid; }
   }
@@ -50,38 +59,51 @@
 </head>
 <body>
 <main>
-  <p class="meta">Analytics report · {{ generated }} · run {{ run_id }}</p>
+  <div class="eyebrow">Analytics Agent · Findings report · {{ generated }}</div>
   <h1>{{ title }}</h1>
-  <div class="question"><strong>Question:</strong> {{ question }}</div>
+  <p class="lead">{{ question }}</p>
 
-  <h2 style="border-top:none;padding-top:0;margin-top:20px">Executive summary</h2>
-  <p class="summary">{{ summary }}</p>
-
-  {% if kpis %}
-  <h2>Key metrics, {{ kpis[0].period_b }} vs {{ kpis[0].period_a }}</h2>
-  <div class="kpis">
-    {% for k in kpis %}
-    <div class="kpi">
-      <div class="name">{{ k.metric }}</div>
-      <div class="value">{{ k.value }}</div>
-      <div class="small">was {{ k.previous }}{% if k.change %} · <span class="change {{ 'down' if k.down else 'up' }}">{{ k.change }}</span>{% endif %}</div>
+  <div class="grid">
+    <div class="card">
+      {% if takeaways %}<div class="eyebrow">Key takeaways</div>
+      <ol class="takeaways">{% for t in takeaways %}<li>{{ t }}</li>{% endfor %}</ol>{% endif %}
+      <div class="eyebrow">In brief</div>
+      <p class="summary">{{ summary }}</p>
     </div>
-    {% endfor %}
+    {% if kpis %}
+    <div class="card-dark">
+      <div class="eyebrow" style="color:var(--orange)">{{ kpis[0].period_b }} vs {{ kpis[0].period_a }}</div>
+      {% for k in kpis %}
+      <div class="kpi"><div><div class="name">{{ k.metric }}</div><div class="value">{{ k.value }}</div></div>
+        <div>{% if k.change %}<div class="change {{ 'down' if k.down else 'up' }}">{{ k.change }}</div>{% endif %}
+             <div class="was">was {{ k.previous }}</div></div></div>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
-  {% endif %}
 
-  <h2>Findings</h2>
   {% for f in findings %}
   <section class="finding">
-    <h3>{{ loop.index }}. {{ f.headline }} <span class="badge {{ f.confidence_key }}">{{ f.confidence }}</span></h3>
-    <p>{{ f.detail }}</p>
-    {% if f.chart %}{{ f.chart | safe }}<p class="note">Chart drawn by code from result {{ f.chart_source }}.</p>{% endif %}
-    {% for t in f.tables %}{{ t | safe }}{% endfor %}
+    <div class="eyebrow">Finding {{ loop.index }}{% if f.role %} · {{ f.role }}{% endif %}</div>
+    <h2>{{ f.headline }}</h2>
+    {% if f.link %}<p class="story-link">{{ f.link }}</p>{% endif %}
+    <div class="grid" style="margin-top:14px">
+      <div class="card chart-card">
+        {% if f.chart %}{{ f.chart | safe }}<p class="note">Chart drawn by code from result {{ f.chart_source }}.</p>
+        {% else %}<div class="tables" style="margin-top:0">{% for t in f.tables %}{{ t | safe }}{% endfor %}</div>{% endif %}
+      </div>
+      <div>
+        <div class="card meaning"><span class="chip {{ f.confidence_key }}">{{ f.confidence }}</span>
+          <div class="eyebrow">What it means</div><p>{{ f.detail }}</p></div>
+        {% if f.next_check %}<div class="card-dark settle"><div class="eyebrow">To settle it</div><p style="margin:6px 0 0">{{ f.next_check }}</p></div>{% endif %}
+      </div>
+    </div>
+    {% if f.chart %}<div class="card tables">{% for t in f.tables %}{{ t | safe }}{% endfor %}</div>{% endif %}
     {% if f.numbers %}
     <details class="sources">
       <summary>Show sources</summary>
       <table class="data">
-        <tr><th>Number</th><th>What it is</th><th>Source</th></tr>
+        <tr><th class="num">Number</th><th>What it is</th><th>Source</th></tr>
         {% for n in f.numbers %}
         <tr><td class="num">{{ n.display }}</td><td>{{ n.label }}</td>
             <td>{{ n.evidence }}{% if not n.traced %} <span class="untraced">not traced</span>{% endif %}</td></tr>
@@ -94,12 +116,14 @@
   {% if dropped %}<p class="note">{{ dropped }} finding(s) were left out by the reviewer.</p>{% endif %}
 
   {% if recommendations %}
-  <h2>Recommendations</h2>
+  <div class="section"><div class="eyebrow">Recommendations</div></div>
+  <h2>Next steps</h2>
   <ul>{% for r in recommendations %}<li>{{ r }}</li>{% endfor %}</ul>
   {% endif %}
 
   {% if caveats or not_established %}
-  <h2>Caveats and what the data can't tell us</h2>
+  <div class="section"><div class="eyebrow">Limits</div></div>
+  <h2>Data notes and what the data can't tell us</h2>
   <ul>
     {% for c in caveats %}<li>{{ c }}</li>{% endfor %}
     {% for c in not_established %}<li><strong>Not established:</strong> {{ c }}</li>{% endfor %}
@@ -110,6 +134,7 @@
   <ul>{% for q in next_questions %}<li>{{ q }}</li>{% endfor %}</ul>
   {% endif %}
 
+  <div class="section"><div class="eyebrow">Data quality</div></div>
   <h2>Data quality</h2>
   <p>Code found {{ dq.issues }} data quality issue(s). Quality score
      <strong>{{ dq.before }}</strong> before cleaning, <strong>{{ dq.after }}</strong> after.
@@ -128,6 +153,7 @@
   {% if dq.not_applied %}<p class="small">Not applied: {% for s in dq.not_applied %}{{ s.title }} ({{ s.status }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
   {% if dq.left_alone %}<p class="small">Left alone on purpose: {{ dq.left_alone | join("; ") }}</p>{% endif %}
 
+  <div class="section"><div class="eyebrow">Method</div></div>
   <h2>How this was produced</h2>
   <p>An AI agent ({{ model }}) followed the analysis plan below, approved by the reviewer, and made
      {{ tool_calls }} tool call(s). Every tool builds its SQL from the approved metric definitions and runs it
@@ -137,6 +163,7 @@
   <ol>{% for s in plan %}<li>{{ s }}</li>{% endfor %}</ol>
   {% if analyst_notes %}<p class="small"><strong>Reviewer's own instructions to the agent:</strong><br>{{ analyst_notes | replace("\n", " ") }}</p>{% endif %}
 
+  <div class="section"><div class="eyebrow">Appendix</div></div>
   <h2>Appendix: the SQL behind every result</h2>
   {% for c in appendix %}
   <details{% if c.cited %} open{% endif %}>

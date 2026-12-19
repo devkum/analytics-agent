@@ -55,6 +55,28 @@ from schemas.report import ChartSpec, ReportDraft
 
 
 @dataclass
+class SavedAnalysis:
+    """
+    One finished analysis, kept when you start another (a follow-up, a new question, or after
+    changing the plan or the cleaning). Its findings, charts, report and deck stay downloadable,
+    and its findings can go into a combined report. Like keeping each memo's working papers.
+    """
+
+    number: int                                   # Analysis 1, 2, ...
+    question: str
+    analysis: analytics_agent.AgentRun
+    charts: dict[int, ChartSpec]
+    kpis: list[KPI]
+    report_keep: list[int]
+    report_numbers: list[ReportNumber]
+    report_draft: ReportDraft | None
+    report_path: Path | None
+    slides_path: Path | None
+    cleaning_version: int                         # which version of the clean data it was built on
+    note: str = ""                                # e.g. "built on an earlier semantic layer"
+
+
+@dataclass
 class RunState:
     """Everything one run has produced so far. Like a workbook with one tab per stage."""
 
@@ -83,6 +105,10 @@ class RunState:
     report_path: Path | None = None
     dashboard_path: Path | None = None                            # Day 5: the interactive dashboard file
     slides_path: Path | None = None                               # Day 5: the PowerPoint version
+    analyses: list[SavedAnalysis] = field(default_factory=list)   # Day 6: earlier analyses, kept
+    analysis_number: int = 1                                      # the number the current analysis gets
+    cleaning_version: int = 0                                     # goes up each time the clean tables change
+    combined_paths: tuple[Path, Path] | None = None               # Day 6: the latest combined report + deck
 
     @property
     def run_id(self) -> str:
@@ -98,6 +124,79 @@ def start_run(csv_dir: Path) -> RunState:
     state = RunState(logger=logger, db_path=db_path, profiles=ingestion.profile_all(db_path))
     logger.log("profiled", tables=[p.table_name for p in state.profiles])
     return state
+
+
+def archive_current(state: RunState, note: str = "") -> SavedAnalysis | None:
+    """
+    Day 6: keep the current analysis (with its report and deck, if built) before anything replaces it,
+    then clear the way for the next one. Returns what was kept, or None if there was nothing to keep.
+    """
+    run = state.analysis
+    if run is None or run.result is None:
+        return None
+    saved = SavedAnalysis(
+        number=state.analysis_number, question=run.question, analysis=run, charts=dict(state.charts),
+        kpis=list(state.kpis), report_keep=list(state.report_keep), report_numbers=list(state.report_numbers),
+        report_draft=state.report_draft, report_path=state.report_path, slides_path=state.slides_path,
+        cleaning_version=state.cleaning_version, note=note)
+    state.analyses.append(saved)
+    state.analyses.sort(key=lambda a: a.number)
+    state.analysis_number = max(a.number for a in state.analyses) + 1   # never reuses a number, even after a switch
+    state.analysis, state.charts, state.kpis = None, {}, []
+    state.report_draft, state.report_path, state.slides_path = None, None, None
+    state.report_numbers, state.report_problems, state.report_keep = [], [], []
+    state.logger.log("analysis_saved", number=saved.number, question=saved.question, note=note,
+                     report=str(saved.report_path) if saved.report_path else None)
+    return saved
+
+
+def current_as_saved(state: RunState) -> SavedAnalysis | None:
+    """The current analysis seen the same way as the saved ones (nothing is moved)."""
+    run = state.analysis
+    if run is None or run.result is None:
+        return None
+    return SavedAnalysis(
+        number=state.analysis_number, question=run.question, analysis=run, charts=dict(state.charts),
+        kpis=list(state.kpis), report_keep=list(state.report_keep), report_numbers=list(state.report_numbers),
+        report_draft=state.report_draft, report_path=state.report_path, slides_path=state.slides_path,
+        cleaning_version=state.cleaning_version)
+
+
+def all_analyses(state: RunState) -> list[SavedAnalysis]:
+    """Every analysis in this run, oldest first, the current one last."""
+    current = current_as_saved(state)
+    return state.analyses + ([current] if current else [])
+
+
+def switch_to(state: RunState, number: int) -> SavedAnalysis | None:
+    """
+    Day 6: 'Work on this analysis'. Brings a saved analysis back as the current one (to build its report,
+    say), after saving the current one. Nothing is lost: both keep their findings, report and deck.
+    Returns the analysis now current, or None if there was no such saved analysis.
+    """
+    target = next((a for a in state.analyses if a.number == number), None)
+    if target is None:
+        return None
+    current = current_as_saved(state)
+    state.analyses = [a for a in state.analyses if a is not target]
+    if current is not None:
+        state.analyses.append(current)
+        state.analyses.sort(key=lambda a: a.number)
+    state.analysis, state.charts, state.kpis = target.analysis, dict(target.charts), list(target.kpis)
+    state.report_keep, state.report_numbers, state.report_problems = list(target.report_keep), list(target.report_numbers), []
+    state.report_draft, state.report_path, state.slides_path = target.report_draft, target.report_path, target.slides_path
+    state.analysis_number, state.question = target.number, target.question
+    state.plan, state.plan_approved = target.analysis.plan, True
+    state.logger.log("analysis_switched", to=number, saved=current.number if current else None)
+    return target
+
+
+def start_follow_up(state: RunState, question: str) -> None:
+    """Day 6: 'Investigate further'. The current analysis is kept; the next one starts from this question."""
+    archive_current(state)
+    state.question = question
+    state.plan, state.plan_approved = None, False
+    state.logger.log("follow_up_started", question=question)
 
 
 def save_uploads(files: list[tuple[str, bytes]]) -> Path:
@@ -165,6 +264,8 @@ def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[Cleanin
     )
     state.clean_summary = cleaning.rebuild(state.steps, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.dashboard_path = None
+    state.cleaning_version += 1
     state.logger.log("quality_after_cleaning", before=state.dq_report.quality_score,
                      after=state.after_report.quality_score)
 
@@ -172,11 +273,15 @@ def apply_cleaning(state: RunState, auto: bool = False, user_steps: list[Cleanin
 def revert_step(state: RunState, step_id: str) -> None:
     state.clean_summary = cleaning.revert(state.steps, step_id, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.dashboard_path = None   # built from the old clean tables: rebuilt when next opened
+    state.cleaning_version += 1
 
 
 def reapply_step(state: RunState, step_id: str) -> None:
     state.clean_summary = cleaning.reapply(state.steps, step_id, state.db_path, state.logger)
     state.after_report = cleaning.after_cleaning_report(state.db_path, state.context.date_rules)
+    state.dashboard_path = None
+    state.cleaning_version += 1
 
 
 # ---------------------------------------------------------------------------
@@ -185,12 +290,10 @@ def reapply_step(state: RunState, step_id: str) -> None:
 
 def propose_plan(state: RunState, llm, question: str, model: str, feedback: str = "") -> None:
     """Stage 5: Claude proposes an analysis plan for your question."""
+    archive_current(state)   # Day 6: a new question never throws away the last analysis
     state.question = question
     state.plan = analytics_agent.propose_plan(question, state.context, llm, model, state.db_path, feedback, state.logger)
     state.plan_approved = False
-    state.analysis = None
-    state.charts = {}
-    state.report_draft, state.report_path = None, None
 
 
 def approve_plan(state: RunState, proposed: AnalysisPlan, approved: AnalysisPlan, auto: bool = False) -> None:
@@ -230,13 +333,28 @@ def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=N
 # Day 4: charts and the report
 # ---------------------------------------------------------------------------
 
+def analysed_periods(run) -> tuple[str, str] | None:
+    """
+    The two months the analysis compared most often (e.g. Oct vs Nov), so the KPI cards match the story.
+    None (use the latest complete months) when the analysis compared no whole months.
+    """
+    from collections import Counter
+    pairs = Counter()
+    for r in (run.results_by_id.values() if run is not None else []):
+        a, b = r.args.get("period_a"), r.args.get("period_b")
+        if isinstance(a, str) and isinstance(b, str) and len(a) == len(b) == 7:
+            pairs[(a, b)] += 1
+    return pairs.most_common(1)[0][0] if pairs else None
+
+
 def propose_charts(state: RunState, llm) -> None:
     """Stage 7: a checked chart per finding (one Haiku call) and the KPI cards (code only)."""
-    state.kpis = kpi_cards(state.context, state.db_path, state.logger)
     run = state.analysis
+    state.kpis = kpi_cards(state.context, state.db_path, state.logger, periods=analysed_periods(run))
     state.charts = {}
     if run is not None and run.result is not None:
-        state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger)
+        state.charts = viz_agent.propose_charts(run.result, run.results_by_id, llm, state.logger,
+                                                question_type=run.plan.question_type)
 
 
 def draft_report(state: RunState, llm, keep: list[int] | None = None, feedback: str = "") -> None:
@@ -272,9 +390,12 @@ def approve_report(state: RunState, proposed: ReportDraft, approved: ReportDraft
         charts={n: c.model_dump() for n, c in chosen.items()}, open_problems=problems,
     )
     state.report_draft, state.report_problems = approved, problems
+    folder, n = state.logger.path.parent, state.analysis_number   # Day 6: one file per analysis, never overwritten
     state.report_path = build_report(state, approved, state.report_numbers, keep, chosen,
+                                     path=folder / f"report_{n}.html",
                                      approved_by="auto-approval" if auto else "the reviewer", cost_usd=cost_usd)
     state.slides_path = build_slides(state, approved, state.report_numbers, keep, chosen,
+                                     path=folder / f"report_{n}.pptx",
                                      approved_by="auto-approval" if auto else "the reviewer")
     state.logger.log("report_built", path=str(state.report_path), slides=str(state.slides_path), findings=len(keep))
     return state.report_path
@@ -322,6 +443,11 @@ def later_steps(state: RunState, stage: str) -> list[str]:
 def invalidate(state: RunState, stage: str) -> list[str]:
     """Clear what a confirmed change at `stage` makes stale, log it, and return what was cleared."""
     cleared = later_steps(state, stage)
+    if stage in ("profile", "semantic", "cleaning", "plan"):   # Day 6: keep the old analysis, readable
+        archive_current(state, note={"profile": "built on an earlier semantic layer",
+                                     "semantic": "built on an earlier semantic layer",
+                                     "cleaning": "built on earlier cleaning",
+                                     "plan": "built on an earlier plan"}[stage])
     if stage == "profile":
         state.context, state.context_check, state.context_approved = None, None, False
     if stage in ("profile", "semantic"):

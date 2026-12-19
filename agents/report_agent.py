@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from core.formatting import format_value, unit_from_label
 from core.llm import load_prompt
 from core.provenance import text_numbers
+from core.writing import style_problems
 from dashboard.kpis import KPI
 from schemas.analysis import AnalysisResult, ProvenanceIssue
 from schemas.report import ReportDraft
@@ -65,10 +66,28 @@ def number_catalogue(result: AnalysisResult, provenance: list[ProvenanceIssue], 
     return numbers
 
 
+# Day 6: after a word that already says the direction, the sign goes: "fell 6.4%", never "fell -6.4%".
+DIRECTION_WORD = re.compile(r"\b(fell|fall|falls|fallen|dropped|drop|drops|declined|decline|declines|decreased|shrank|"
+                            r"lost|cut|cuts|cutting|reduced|reducing|lowered|lowering|rose|rise|rises|risen|grew|grow|"
+                            r"grows|grown|increased|gained|climbed|slipped|added|adding|down|up)"
+                            r"(\s+[\w'-]+){0,3}?(\s+(by|only|just))+\s*$|\b(fell|fall|falls|fallen|dropped|drop|"
+                            r"declined|decreased|shrank|lost|rose|rise|risen|grew|grown|increased|gained|climbed|slipped|"
+                            r"down|up)\s*$", re.IGNORECASE)
+
+
 def fill(text: str, numbers: list[ReportNumber]) -> str:
     """Swap each {n3} for its formatted value. Unknown placeholders are left visible so you can spot them."""
     by_key = {n.key: n.display for n in numbers}
-    return PLACEHOLDER.sub(lambda m: by_key.get(m.group(1), m.group(0)), text)
+
+    def swap(m):
+        display = by_key.get(m.group(1))
+        if display is None:
+            return m.group(0)
+        if display[:1] in "+-" and DIRECTION_WORD.search(text[:m.start()]):
+            return display[1:]
+        return display
+
+    return PLACEHOLDER.sub(swap, text)
 
 
 def check_text(text: str, numbers: list[ReportNumber]) -> list[str]:
@@ -77,12 +96,13 @@ def check_text(text: str, numbers: list[ReportNumber]) -> list[str]:
     problems = [f"{{{key}}} is not in the numbers list." for key in PLACEHOLDER.findall(text) if key not in known]
     for written, _, _ in text_numbers(PLACEHOLDER.sub(" ", text)):
         problems.append(f"'{written}' was typed as digits instead of a placeholder, so it isn't traced to a result.")
-    return problems
+    return problems + style_problems(text)   # Day 6: the house style too
 
 
 def check_draft(draft: ReportDraft, numbers: list[ReportNumber]) -> list[str]:
     """Every problem in a draft, labelled with where it is."""
     parts = [("Title", draft.title), ("Executive summary", draft.executive_summary)]
+    parts += [(f"Takeaway {i}", t) for i, t in enumerate(draft.key_takeaways, start=1)]
     parts += [(f"Recommendation {i}", r) for i, r in enumerate(draft.recommendations, start=1)]
     return [f"{where}: {p}" for where, text in parts for p in check_text(text, numbers)]
 
@@ -91,8 +111,9 @@ def findings_as_text(result: AnalysisResult, keep: list[int]) -> str:
     lines = [f"Answer from the analysis: {result.answer}", ""]
     for n in keep:
         f = result.findings[n - 1]
-        lines.append(f"Finding ({f.confidence}): {f.headline} {f.detail}")
-    for title, items in [("Caveats", result.caveats), ("Not established", result.not_established),
+        lines.append(f"Finding ({f.confidence}): {f.headline} {f.detail}"
+                     + (f" Check that would settle it: {f.next_check}" if f.next_check else ""))
+    for title, items in [("Data notes", result.caveats), ("Not established", result.not_established),
                          ("Open questions", result.next_questions)]:
         if items:
             lines += ["", f"{title}:"] + [f"- {x}" for x in items]

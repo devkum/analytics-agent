@@ -25,9 +25,11 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
-from core.formatting import format_value, unit_from_label
-from dashboard.tables import finding_tables, table_html
+from core.formatting import format_change, format_period, format_value, tidy_numbers, unit_from_label
+from core.naming import learn
+from dashboard.tables import finding_tables, humanize, tables_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
+from reports.style import BASE_CSS, font_css
 from schemas.report import ChartSpec, ReportDraft
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -38,25 +40,28 @@ def chart_html(spec: ChartSpec, results: dict, context, first: bool) -> str:
     """A chart as an HTML snippet. The first chart carries the Plotly library; the rest reuse it."""
     result = results[spec.source]
     fig = build_figure(spec, result, unit_for(spec, result, context))
-    if fig is None:  # a table spec: a plain HTML table of the rows
-        rows = chart_rows(spec, result)[:20]
-        head = "".join(f"<th>{escape(c)}</th>" for c in result.columns)
-        body = "".join("<tr>" + "".join(f"<td>{escape(format_value(r.get(c)))}</td>" for c in result.columns) + "</tr>"
-                       for r in rows)
-        return f"<p class='chart-title'>{escape(spec.title)}</p><table class='data'><tr>{head}</tr>{body}</table>"
-    return fig.to_html(full_html=False, include_plotlyjs=True if first else False,
-                       config=plotly_config(spec.title))
+    if fig is None:  # a table spec: the finding's own table already shows these rows, so don't repeat them
+        return ""
+    # Bar charts are sized to their number of bars. That size becomes a maximum, so a chart never
+    # grows wider than its card: it fills the card when the card is narrower.
+    width = fig.layout.width
+    fig.update_layout(width=None, autosize=True)
+    html = fig.to_html(full_html=False, include_plotlyjs=True if first else False,
+                       default_width="100%", config=plotly_config(spec.title, responsive=True))
+    return f"<div style='max-width:{width}px'>{html}</div>" if width else html
 
 
 def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: list[int],
                  charts: dict[int, ChartSpec], path: Path | None = None, approved_by: str = "you",
                  cost_usd: float | None = None) -> Path:
     """Write runs/<run_id>/report.html (or path) and return where it is."""
+    learn(state.context)
     run = state.analysis
     results = run.results_by_id
     failed = {(i.finding, str(i.value)) for i in run.provenance if i.severity == "error"}
 
     findings, first_chart = [], True
+    story = getattr(run, "story", None) or {}   # combined story mode: {finding: (role label, link sentence)}
     for n in keep:
         f = run.result.findings[n - 1]
         spec = charts.get(n)
@@ -64,8 +69,9 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
         if spec and "<div" in html:
             first_chart = False
         findings.append({
-            "headline": f.headline, "detail": f.detail, "confidence": CONFIDENCE[f.confidence],
-            "tables": [table_html(t) for t in finding_tables(f, results, state.context)],
+            "headline": f.headline, "detail": tidy_numbers(f.detail), "confidence": CONFIDENCE[f.confidence],
+            "next_check": tidy_numbers(f.next_check or ""), "role": story.get(n, ("", ""))[0], "link": story.get(n, ("", ""))[1],
+            "tables": [tables_html(finding_tables(f, results, state.context))],
             "confidence_key": f.confidence, "chart": html, "chart_source": spec.source if spec else "",
             "numbers": [{"display": format_value(r.value, unit_from_label(r.label)), "label": r.label,
                          "evidence": r.evidence, "traced": (n, str(r.value)) not in failed} for r in f.numbers],
@@ -80,14 +86,17 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
 
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"]))
     html = env.get_template("report.html.j2").render(
+        fonts=font_css(), base_css=BASE_CSS,
         title=fill(draft.title, numbers),
         summary=fill(draft.executive_summary, numbers),
+        takeaways=[fill(t, numbers) for t in draft.key_takeaways],
         recommendations=[fill(r, numbers) for r in draft.recommendations],
         question=run.question, run_id=state.run_id, model=run.model, approved_by=approved_by,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
-        kpis=[{"metric": k.metric, "value": format_value(k.value_b, k.unit), "previous": format_value(k.value_a, k.unit),
-               "change": None if k.pct_change is None else f"{k.pct_change:+.1f}%",
-               "down": (k.pct_change or 0) < 0, "period_a": k.period_a, "period_b": k.period_b}
+        kpis=[{"metric": humanize(k.metric), "value": format_value(k.value_b, k.unit), "previous": format_value(k.value_a, k.unit),
+               "change": None if k.pct_change is None else format_change(k.pct_change, "percent"),
+               "down": (k.pct_change or 0) < 0, "period_a": format_period(k.period_a),
+               "period_b": format_period(k.period_b)}
               for k in state.kpis],
         findings=findings, dropped=len(run.result.findings) - len(keep),
         caveats=run.result.caveats, not_established=run.result.not_established,

@@ -17,6 +17,9 @@ PROJECT_ROOT = Path(__file__).parent
 # Where the data generator writes its CSV files.
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
+# Day 6: the second demo dataset (a SaaS subscription business), written by data/generate_saas.py.
+SAAS_DATA_DIR = PROJECT_ROOT / "data" / "raw_saas"
+
 # The DuckDB database file. DuckDB keeps a whole database in one file.
 DATABASE_PATH = PROJECT_ROOT / "analytics.duckdb"
 

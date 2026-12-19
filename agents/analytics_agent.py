@@ -45,6 +45,7 @@ import config
 from core import database
 from core.llm import BudgetExceeded, LLMError, load_prompt
 from core.provenance import check_findings
+from core.writing import finding_problems
 from schemas.analysis import AnalysisPlan, AnalysisResult, ProvenanceIssue
 from schemas.context import DatasetContext
 from tools.base import ToolResult, resolve_table
@@ -220,7 +221,8 @@ def estimate_continue_cost(run: AgentRun, extra: int) -> float:
 
 def plan_as_text(plan: AnalysisPlan) -> str:
     """The approved plan as text for Claude, including anything the analyst added."""
-    text = "\n".join(f"{n}. {s.step} (tool: {s.tool or 'your choice'})" for n, s in enumerate(plan.steps, start=1))
+    text = f"Question type: {plan.question_type}\n\n" + "\n".join(
+        f"{n}. {s.step} (tool: {s.tool or 'your choice'})" for n, s in enumerate(plan.steps, start=1))
     if plan.analyst_notes.strip():
         text += (
             "\n\nThe analyst added these instructions from their knowledge of the business. They take priority "
@@ -427,13 +429,25 @@ def handle_submit(req, run: AgentRun, fix_rounds_left: int, log) -> dict:
         return {}
 
     issues = check_findings(result, run.results_by_id)
-    if issues and fix_rounds_left > 0:
-        log("findings_rejected", reason="provenance", issues=[i.model_dump() for i in issues])
-        listed = "\n".join(f"- Finding {i.finding}: {i.problem}" for i in issues)
-        return {"type": "tool_result", "tool_use_id": req.id, "is_error": True, "content": (
-            "Code checked every number against the cited tool results and found problems:\n" + listed +
-            "\nCorrect the numbers or their evidence ids (or remove the number from the text), then call "
-            "submit_findings again. If you need a number no result contains, call a tool that returns it.")}
+    # Day 6: the house style (no "I", no "% of the change", no filler) is checked in the same round.
+    writing = [ProvenanceIssue(finding=n, value="", evidence="", problem=f"Writing: {p}", severity="warning")
+               for n, p in finding_problems(result)]
+    if (issues or writing) and fix_rounds_left > 0:
+        log("findings_rejected", reason="provenance" if issues else "writing",
+            issues=[i.model_dump() for i in issues + writing])
+        content = ""
+        if issues:
+            listed = "\n".join(f"- Finding {i.finding}: {i.problem}" for i in issues)
+            content += ("Code checked every number against the cited tool results and found problems:\n" + listed +
+                        "\nCorrect the numbers or their evidence ids (or remove the number from the text). "
+                        "If you need a number no result contains, call a tool that returns it.\n")
+        if writing:
+            listed = "\n".join(f"- {'Answer or notes' if i.finding == 0 else f'Finding {i.finding}'}: {i.problem}"
+                                for i in writing)
+            content += "The writing breaks the house style:\n" + listed + "\nRewrite those parts.\n"
+        return {"type": "tool_result", "tool_use_id": req.id, "is_error": True,
+                "content": content + "Then call submit_findings again."}
+    issues += writing
 
     run.result, run.provenance = result, issues
     run.stopped = "submitted"
