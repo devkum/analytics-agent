@@ -17,7 +17,7 @@ rebuilt it to follow how consulting and finance teams lay out a deck:
   .  appendix        the supporting tables, then data notes and how the numbers
                      were produced
 
-Design rules (the same as the app's charts, dashboard/charts.py):
+Design rules (styled after Devansh's case-study deck: warm paper background, deep navy, one orange):
   - a muted palette: navy for totals and titles, slate grey for context, and one
     highlight colour (ACCENT) for the thing that matters, e.g. the biggest driver
   - bridges (waterfalls) for "how did we get from A to B", sorted bars for
@@ -61,10 +61,16 @@ def rgb(hex_colour: str) -> RGBColor:
     return RGBColor.from_string(hex_colour.lstrip("#").upper())
 
 
-# The same palette as dashboard/charts.py
-NAVY, SLATE, LIGHT, ACCENT = rgb("1F3A5F"), rgb("8C9BAB"), rgb("C5CED8"), rgb("C8502D")
-TEXT, MUTED, LINE, PANEL, WHITE = rgb("191919"), rgb("5F6B7A"), rgb("E5E8EC"), rgb("F3F5F7"), rgb("FFFFFF")
-ICE = rgb("C9D6E6")   # light text on the navy title slide
+# Palette taken from Devansh's case-study deck: warm paper background, deep navy ink and panels, one orange.
+NAVY = rgb("14213D")      # titles, totals, the main series
+DARK = rgb("0E1A2B")      # dark slides and dark call-out cards
+ACCENT = rgb("F08A24")    # the one highlight colour for fills: the biggest driver, key numbers on dark
+ACCENT_TEXT = rgb("A8500A")  # the same orange, darker, for small text on light backgrounds (readable)
+SLATE, LIGHT = rgb("9AA1AC"), rgb("C9CDD3")   # context bars
+TEXT, MUTED = rgb("3A4558"), rgb("6A7179")
+LINE, PANEL, WHITE, PAPER = rgb("E2E0D8"), rgb("FFFFFF"), rgb("FFFFFF"), rgb("F6F5F0")
+HEADER_BAND = rgb("EFEDE6")
+ICE = rgb("B6BABD")       # quiet text on dark
 # Fonts (Devansh's pick): Space Grotesk for titles and big numbers, Inter for everything else. Both are free
 # Google Fonts; they are also written into the deck's theme, so text you add in PowerPoint uses them too.
 HEAD_FONT, FONT = "Space Grotesk", "Inter"
@@ -75,8 +81,8 @@ CONFIDENCE = {"established": "Established", "likely": "Likely", "not_established
 
 WIDTH, HEIGHT = Inches(13.333), Inches(7.5)   # 16:9, PowerPoint's default widescreen size
 MARGIN = Inches(0.6)
-TITLE_TOP, TITLE_H = Inches(0.45), Inches(1.0)
-BODY_TOP = Inches(1.95)
+TITLE_TOP, TITLE_H = Inches(0.7), Inches(1.0)   # bottom-anchored, so a two-line title grows upwards
+BODY_TOP = Inches(2.15)
 FOOTER_TOP = HEIGHT - Inches(0.5)
 CONTENT_W = WIDTH - 2 * MARGIN
 LEFT_W = Inches(7.6)                           # the chart column on a finding slide
@@ -93,12 +99,13 @@ def E(value) -> Emu:
     return Emu(int(value))
 
 
-def text_height(text: str, size: int, width, line_spacing: float = 1.25) -> Emu:
+def text_height(text: str, size: int, width, line_spacing: float = 1.4, char_w: float = 0.56) -> Emu:
     """
     A good estimate of how tall a wrapped text box will be, so the next block can start below it instead of
-    on top of it. Inter's average letter is about 0.53 of the font size wide.
+    on top of it. Lines are about 1.4 x the size (Inter's line height x our 1.15 spacing). Inter's average
+    letter is about 0.53 of the font size wide; 0.56 leaves a safety margin.
     """
-    per_line = max(1, int(width / 12700 / (size * 0.53)))   # 12,700 EMU per point
+    per_line = max(1, int(width / 12700 / (size * char_w)))   # 12,700 EMU per point
     lines = 0
     for paragraph in (text or "").split("\n"):
         words_, line, count = paragraph.split(), 0, 1
@@ -170,10 +177,14 @@ def flat(shape):
 
 
 def panel(slide, left, top, width, height, colour: RGBColor = PANEL):
-    """A plain tinted box with no outline: how cards are set apart (no edge stripes)."""
-    box = flat(slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, E(left), E(top), E(width), E(height)))
+    """A card: white with a thin warm border on the paper background, or a solid dark card (no edge stripes)."""
+    box = flat(slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, E(left), E(top), E(width), E(height)))
+    box.adjustments[0] = min(0.5, Inches(0.08) / max(1, min(int(width), int(height))))
     fill_colour(box, colour)
-    box.line.fill.background()
+    if colour == PANEL:
+        box.line.color.rgb, box.line.width = LINE, Pt(0.75)
+    else:
+        box.line.fill.background()
     box.shadow.inherit = False
     return box
 
@@ -215,6 +226,33 @@ def number_badge(slide, n: int, left, top, size=Inches(0.42)):
     run.font.size, run.font.bold, run.font.name, run.font.color.rgb = Pt(SIZE_BODY), True, HEAD_FONT, WHITE
 
 
+def eyebrow_text(slide, text: str, left, top, colour: RGBColor = ACCENT_TEXT):
+    """The small spaced-out capitals above a title ("EXECUTIVE SUMMARY", "FINDING 2 · LIKELY")."""
+    box = add_text(slide, text.upper(), left, top, CONTENT_W, Inches(0.3), size=SIZE_CAPTION, bold=True,
+                   color=colour, space_after=0)
+    for run in box.text_frame.paragraphs[0].runs:
+        run.font._element.set("spc", "150")   # letter spacing, in 1/100 pt
+    return box
+
+
+def pill(slide, text: str, left, top, line: RGBColor = ICE, colour: RGBColor = ICE, fill: RGBColor | None = None):
+    """A rounded tag, like the 'Analysis period' tags on a cover slide. Returns its width."""
+    width = E(Inches(0.35 + 0.075 * len(text)))
+    box = flat(slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, E(left), E(top), width, Inches(0.32)))
+    box.adjustments[0] = 0.5
+    fill_colour(box, fill)
+    box.line.color.rgb, box.line.width = line, Pt(0.75)
+    frame = box.text_frame
+    frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+    frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = frame.paragraphs[0]
+    p.alignment = PP_ALIGN.CENTER
+    run = p.add_run()
+    run.text = text
+    run.font.size, run.font.name, run.font.color.rgb = Pt(SIZE_CAPTION), FONT, colour
+    return width
+
+
 def no_period(text: str) -> str:
     """Slide titles never end with a full stop."""
     return text.strip().rstrip(".")
@@ -245,29 +283,41 @@ class Deck:
         set_theme_fonts(self.prs)
         self.run_id = run_id
         self.page = 0
+        self.finding = 0   # the finding number shown in the slide label
 
     def blank(self):
         self.page += 1
         return self.prs.slides.add_slide(self.prs.slide_layouts[6])
 
-    def content(self, title: str, source: str = ""):
-        """A content slide: the action title at the same place on every slide, the footer and page number."""
+    def content(self, title: str, source: str = "", eyebrow: str = ""):
+        """
+        A content slide on warm paper: a small orange label (what kind of slide this is), the action title at
+        the same place on every slide, the footer and page number.
+        """
         slide = self.blank()
+        background = slide.background.fill
+        background.solid()
+        background.fore_color.rgb = PAPER
+        if eyebrow:   # just above the title's first line, wherever a one- or two-line title starts
+            lines_h = text_height(no_period(title), SIZE_TITLE, CONTENT_W, line_spacing=1.33, char_w=0.5)
+            eyebrow_text(slide, eyebrow, MARGIN, max(Inches(0.35), TITLE_TOP + TITLE_H - lines_h - Inches(0.32)))
         add_text(slide, no_period(title), MARGIN, TITLE_TOP, CONTENT_W, TITLE_H, size=SIZE_TITLE, bold=True,
                  color=NAVY, anchor=MSO_ANCHOR.BOTTOM, space_after=0, head=True)
         footer = source or f"Source: Analytics Agent, run {self.run_id}"
         add_text(slide, footer, MARGIN, FOOTER_TOP, CONTENT_W - Inches(0.8), Inches(0.3), size=SIZE_CAPTION,
                  color=MUTED)
-        add_text(slide, str(self.page), WIDTH - MARGIN - Inches(0.6), FOOTER_TOP, Inches(0.6), Inches(0.3),
+        add_text(slide, f"{self.page:02d}", WIDTH - MARGIN - Inches(0.6), FOOTER_TOP, Inches(0.6), Inches(0.3),
                  size=SIZE_CAPTION, color=MUTED, align=PP_ALIGN.RIGHT)
         return slide
 
-    def divider(self, title: str, subtitle: str = ""):
-        """A navy section slide (used for the title and the appendix)."""
+    def divider(self, title: str, subtitle: str = "", eyebrow: str = ""):
+        """A dark section slide (used for the title and the appendix)."""
         slide = self.blank()
         background = slide.background.fill
         background.solid()
-        background.fore_color.rgb = NAVY
+        background.fore_color.rgb = DARK
+        if eyebrow:
+            eyebrow_text(slide, eyebrow, MARGIN, Inches(0.6), colour=ACCENT)
         add_text(slide, no_period(title), MARGIN, Inches(1.9), Inches(10.5), Inches(2.2), size=SIZE_DIVIDER,
                  bold=True, color=WHITE, anchor=MSO_ANCHOR.BOTTOM, space_after=0, head=True)
         if subtitle:
@@ -387,7 +437,7 @@ def add_bridge(slide, spec, result, unit, left, top, height):
         dl.has_text_frame = True
         dl.text_frame.text = format_value(b["value"], unit) if b["kind"] == "total" else format_change(b["value"], unit)
         dl.position = XL_LABEL_POSITION.INSIDE_BASE
-        label_font(dl, ACCENT if b["key"] else TEXT, bold=b["kind"] == "total" or b["key"])
+        label_font(dl, ACCENT_TEXT if b["key"] else TEXT, bold=b["kind"] == "total" or b["key"])
     return chart, bool(zoom)
 
 
@@ -443,7 +493,7 @@ def add_chart(slide, spec: ChartSpec, result, context, left, top, height):
             dl.has_text_frame = True
             dl.text_frame.text = f"Biggest move: {format_change(result.summary.get('biggest_move'), unit)}"
             dl.position = XL_LABEL_POSITION.ABOVE
-            label_font(dl, ACCENT, bold=True)
+            label_font(dl, ACCENT_TEXT, bold=True)
         values = [v for v in values_all if is_number(v)]
         if values and min(values) > 0:   # a line needn't start at zero; leave a little room around it
             spread = max(values) - min(values) or max(values) * 0.1
@@ -530,7 +580,7 @@ def add_table(slide, t: SummaryTable, left, top, width, size: int = SIZE_SMALL):
         values = t.header if r == 0 else t.rows[r - 1]
         for c in range(cols):
             cell = table.cell(r, c)
-            fill_colour(cell, PANEL if r == 0 else WHITE)
+            fill_colour(cell, HEADER_BAND if r == 0 else WHITE)
             cell_borders(cell, top=NAVY if r == total_row else None,
                          bottom=None if r == rows - 1 and r != total_row else (NAVY if r == 0 else LINE))
             cell.margin_left = cell.margin_right = Inches(0.1)
@@ -543,63 +593,84 @@ def add_table(slide, t: SummaryTable, left, top, width, size: int = SIZE_SMALL):
             run.font.size, run.font.name = Pt(size), FONT
             run.font.bold = r == 0 or r == total_row
             negative = r > 0 and t.numeric[c] and str(values[c]).startswith("-")
-            run.font.color.rgb = MUTED if r == 0 else (ACCENT if negative else TEXT)
+            run.font.color.rgb = MUTED if r == 0 else (ACCENT_TEXT if negative else NAVY if r == total_row else TEXT)
     return shape
 
 
-def section_label(slide, text: str, left, top, width, colour: RGBColor = MUTED):
-    """The small bold label above a block ("Executive summary", "What it means"): same size everywhere."""
-    return add_text(slide, text, left, top, width, Inches(0.3), size=SIZE_SMALL, bold=True, color=colour,
-                    space_after=0)
+def section_label(slide, text: str, left, top, width, colour: RGBColor = ACCENT_TEXT):
+    """The small spaced capitals above a block ("WHAT IT MEANS", "OPEN QUESTIONS"): same look everywhere."""
+    box = add_text(slide, text.upper(), left, top, width, Inches(0.3), size=SIZE_CAPTION, bold=True, color=colour,
+                   space_after=0)
+    for run in box.text_frame.paragraphs[0].runs:
+        run.font._element.set("spc", "120")
+    return box
+
+
+def subheading(slide, text: str, left, top, width, colour: RGBColor = NAVY):
+    """A heading over a table or a block ("Where the losses came from"), in the title font."""
+    return add_text(slide, text, left, top, width, Inches(0.35), size=SIZE_BODY + 1, bold=True, color=colour,
+                    space_after=0, head=True)
 
 
 def title_slide(deck: Deck, title: str, question: str, approved_by: str) -> None:
-    slide = deck.divider(title, question)
-    add_text(slide, f"{datetime.now():%d %B %Y}  ·  Analytics Agent  ·  reviewed and approved by {approved_by}",
-             MARGIN, HEIGHT - Inches(0.9), CONTENT_W, Inches(0.4), size=SIZE_SMALL, color=ICE)
+    slide = deck.divider(title, question, eyebrow="Analytics Agent  ·  Findings report")
+    x = MARGIN
+    for tag in (f"{datetime.now():%d %B %Y}", f"Reviewed and approved by {approved_by}"):
+        x += pill(slide, tag, x, Inches(5.7)) + Inches(0.15)
 
 
 def summary_slide(deck: Deck, state, title: str, takeaways: list[str], summary: str) -> None:
-    slide = deck.content(title)
+    slide = deck.content(title, eyebrow="Executive summary")
     cards = state.kpis[:4]
-    card_w = Inches(3.7)
-    left_w = CONTENT_W - card_w - Inches(0.6) if cards else CONTENT_W
+    card_w = Inches(3.6)
+    left_w = CONTENT_W - card_w - Inches(0.4) if cards else CONTENT_W
     top = BODY_TOP
-    section_label(slide, "Executive summary", MARGIN, top, left_w)
-    top += Inches(0.5)
-    for i, t in enumerate(takeaways[:3], start=1):
-        number_badge(slide, i, MARGIN, top)
-        h = max(Inches(0.42), text_height(t, SIZE_LEAD, left_w - Inches(0.6)))
-        add_text(slide, t, MARGIN + Inches(0.6), top + Inches(0.04), left_w - Inches(0.6), h, size=SIZE_LEAD,
-                 bold=True, color=TEXT, space_after=0)
-        top += h + Inches(0.3)
+    bottom = FOOTER_TOP - Inches(0.3)
+    if takeaways:
+        section_label(slide, "KEY TAKEAWAYS", MARGIN, top, left_w, ACCENT_TEXT)
+        top += Inches(0.45)
+        for i, t in enumerate(takeaways[:3], start=1):
+            number_badge(slide, i, MARGIN, top)
+            h = max(Inches(0.42), text_height(t, SIZE_LEAD - 1, left_w - Inches(0.6), char_w=0.5))
+            add_text(slide, t, MARGIN + Inches(0.6), top + Inches(0.06), left_w - Inches(0.6), h,
+                     size=SIZE_LEAD - 1, bold=True, color=NAVY, space_after=0)
+            top += h + Inches(0.15)
     if summary:
-        room = FOOTER_TOP - Inches(0.3) - top
-        size = fit_size(summary, left_w, room, (SIZE_LEAD, 15, SIZE_BODY, 13) if not takeaways else
-                        (SIZE_BODY, 13, SIZE_SMALL))
-        add_text(slide, summary, MARGIN, top, left_w, room, size=size, color=MUTED if takeaways else TEXT,
-                 space_after=0)
+        # The summary paragraph in a white card, so it reads as one block next to the KPI card.
+        pad = Inches(0.25)
+        panel(slide, MARGIN, top, left_w, bottom - top)
+        section_label(slide, "IN BRIEF", MARGIN + pad, top + pad, left_w - 2 * pad, ACCENT_TEXT)
+        room = bottom - top - 2 * pad - Inches(0.45)
+        size = fit_size(summary, left_w - 2 * pad, room, (SIZE_LEAD, 15, SIZE_BODY, 13, SIZE_SMALL, SIZE_LABEL))
+        add_text(slide, summary, MARGIN + pad, top + pad + Inches(0.45), left_w - 2 * pad, room, size=size,
+                 color=TEXT, space_after=0)
     if cards:
+        # The KPIs in one dark card, like a "Results" column: label, the value, and the change.
         x, w = WIDTH - MARGIN - card_w, card_w
+        panel(slide, x, BODY_TOP, w, bottom - BODY_TOP, colour=DARK)
+        pad = Inches(0.3)
         k0 = cards[0]
-        section_label(slide, f"{format_period(k0.period_b)} vs {format_period(k0.period_a)}", x, BODY_TOP, w)
-        gap = Inches(0.18)
-        card_h = E(min(Inches(1.05), (FOOTER_TOP - Inches(0.3) - BODY_TOP - Inches(0.5) - gap * 3) / 4))
-        y = BODY_TOP + Inches(0.5)
-        pad = Inches(0.22)
-        for k in cards:
-            panel(slide, x, y, w, card_h)
-            add_text(slide, humanize(k.metric), x + pad, y + Inches(0.12),
-                     w - 2 * pad, Inches(0.28), size=SIZE_LABEL, color=MUTED, space_after=0)
-            add_text(slide, format_value(k.value_b, k.unit), x + pad, y + Inches(0.4), w * 0.55, Inches(0.5),
-                     size=SIZE_KPI, bold=True, color=NAVY, space_after=0, head=True)
+        add_text(slide, f"{format_period(k0.period_b)} vs {format_period(k0.period_a)}".upper(), x + pad,
+                 BODY_TOP + Inches(0.25), w - 2 * pad, Inches(0.3), size=SIZE_CAPTION, bold=True, color=ACCENT,
+                 space_after=0)
+        y = BODY_TOP + Inches(0.7)
+        step = E((bottom - y - Inches(0.1)) / len(cards))
+        for i, k in enumerate(cards):
+            add_text(slide, humanize(k.metric), x + pad, y, w - 2 * pad, Inches(0.28), size=SIZE_LABEL, color=ICE,
+                     space_after=0)
+            add_text(slide, format_value(k.value_b, k.unit), x + pad, y + Inches(0.27), w * 0.55, Inches(0.5),
+                     size=SIZE_KPI, bold=True, color=WHITE, space_after=0, head=True)
             change = "" if k.pct_change is None else format_change(k.pct_change, "percent")
-            falling = change.startswith("-")
-            add_text(slide, change, x + w * 0.5, y + Inches(0.42), w * 0.5 - pad, Inches(0.3), size=SIZE_BODY,
-                     bold=True, align=PP_ALIGN.RIGHT, color=ACCENT if falling else NAVY, space_after=0)
-            add_text(slide, f"was {format_value(k.value_a, k.unit)}", x + w * 0.5, y + Inches(0.7),
-                     w * 0.5 - pad, Inches(0.25), size=SIZE_LABEL, align=PP_ALIGN.RIGHT, color=MUTED, space_after=0)
-            y += card_h + gap
+            add_text(slide, change, x + w * 0.5, y + Inches(0.3), w * 0.5 - pad, Inches(0.3), size=SIZE_BODY,
+                     bold=True, align=PP_ALIGN.RIGHT, color=ACCENT if change.startswith("-") else WHITE,
+                     space_after=0)
+            add_text(slide, f"was {format_value(k.value_a, k.unit)}", x + w * 0.5, y + Inches(0.58),
+                     w * 0.5 - pad, Inches(0.25), size=SIZE_LABEL, align=PP_ALIGN.RIGHT, color=ICE, space_after=0)
+            if i < len(cards) - 1:
+                rule = flat(slide.shapes.add_connector(1, E(x + pad), E(y + step - Inches(0.12)),
+                                                       E(x + w - pad), E(y + step - Inches(0.12))))
+                rule.line.color.rgb, rule.line.width = rgb("2A3850"), Pt(0.75)
+            y += step
 
 
 def lead_line(slide, text: str) -> Emu:
@@ -618,7 +689,8 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     results = run.results_by_id
     sources = ", ".join(sorted({r.evidence for r in f.numbers}))
     slide = deck.content(f.headline, source=f"Source: Analytics Agent, run {state.run_id}. Every number traced by "
-                                            f"code to tool results {sources or 'n/a'}.")
+                                            f"code to tool results {sources or 'n/a'}.",
+                         eyebrow=f"Finding {deck.finding}")
     tables = finding_tables(f, results, state.context)
     if spec is not None and spec.chart_type == "table":
         spec = None   # the finding's own table shows these rows; never show them twice
@@ -635,27 +707,31 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     if note:
         add_text(slide, note, MARGIN, bottom - Inches(0.25), LEFT_W, Inches(0.25), size=SIZE_CAPTION, color=MUTED)
 
-    # Right column: what it means, how sure we are, and what would settle it. Each block starts below the
-    # one before it (heights measured from the text), so nothing overlaps.
+    # Right column: a white card with what it means and how sure we are, then a dark card with what would
+    # settle it. Each block's height is measured from its text, so nothing overlaps.
     pad = Inches(0.25)
-    panel(slide, RIGHT_X - Inches(0.1), top, RIGHT_W + Inches(0.1), bottom - top)
-    x, w = RIGHT_X + Inches(0.15), RIGHT_W - Inches(0.3)
+    x0, w0 = RIGHT_X - Inches(0.1), RIGHT_W + Inches(0.1)
+    x, w = x0 + pad, w0 - 2 * pad
+    settle_h = (text_height(f.next_check, SIZE_SMALL + 1, w) + Inches(0.45) + 2 * pad) if f.next_check else 0
+    gap = Inches(0.2) if f.next_check else 0
+    card_h = bottom - top - settle_h - gap
+    panel(slide, x0, top, w0, card_h)
     y = top + pad
-    section_label(slide, "What it means", x, y, w, NAVY)
+    section_label(slide, "WHAT IT MEANS", x, y, w, ACCENT_TEXT)
     label = CONFIDENCE[f.confidence]
-    chip(slide, label, x + w - chip_width(label), y - Inches(0.02),
-         colour=NAVY if f.confidence == "established" else ACCENT if f.confidence == "likely" else MUTED)
+    chip(slide, label, x + w - chip_width(label), y - Inches(0.03),
+         colour=NAVY if f.confidence == "established" else ACCENT_TEXT if f.confidence == "likely" else MUTED)
     y += Inches(0.45)
-    room = bottom - pad - y
-    settle_h = text_height(f.next_check, SIZE_SMALL + 1, w) + Inches(0.75) if f.next_check else 0
-    size = fit_size(f.detail, w, room - settle_h)
-    detail_h = text_height(f.detail, size, w)
-    add_text(slide, f.detail, x, y, w, detail_h, size=size, color=TEXT, space_after=0)
+    room = top + card_h - pad - y
+    size = fit_size(f.detail, w, room)
+    add_text(slide, f.detail, x, y, w, room, size=size, color=TEXT, space_after=0)
     if f.next_check:
-        y = max(y + detail_h + Inches(0.35), bottom - pad - settle_h + Inches(0.3))
-        section_label(slide, "To settle it", x, y, w, NAVY)
-        add_text(slide, f.next_check, x, y + Inches(0.4), w, bottom - pad - y - Inches(0.4), size=SIZE_SMALL + 1,
-                 color=TEXT, space_after=0)
+        y = top + card_h + gap
+        panel(slide, x0, y, w0, settle_h, colour=DARK)
+        add_text(slide, "TO SETTLE IT", x, y + pad, w, Inches(0.3), size=SIZE_SMALL, bold=True, color=ACCENT,
+                 space_after=0)
+        add_text(slide, f.next_check, x, y + pad + Inches(0.4), w, settle_h - 2 * pad - Inches(0.4),
+                 size=SIZE_SMALL + 1, color=WHITE, space_after=0)
 
 
 def split_slide(deck: Deck, state, n: int) -> None:
@@ -681,12 +757,13 @@ def split_slide(deck: Deck, state, n: int) -> None:
     title = (f"All of the {metric} {word} came from {top_seg}" if top_share == "100%"
              else f"{top_share} of the {metric} {word} came from {top_seg}")
     slide = deck.content(title, source=f"Source: Analytics Agent, run {state.run_id}. Shares traced by code to "
-                                       f"tool result {tables[0].sources[0]}.")
+                                       f"tool result {tables[0].sources[0]}.",
+                         eyebrow=f"Finding {deck.finding}  ·  Where the change came from")
     ordered = sorted(tables, key=lambda t: t.kind != lead.kind)
     top = BODY_TOP
 
     def one_table(t, x, w):
-        section_label(slide, t.title, x, top, w, NAVY if t is lead else MUTED)
+        subheading(slide, t.title, x, top, w, NAVY if t is lead else MUTED)
         add_table(slide, t, x, top + Inches(0.45), w)
         if t.note:
             add_text(slide, t.note, x, top + Inches(0.6) + ROW_H * (len(t.rows) + 1), w, Inches(0.5),
@@ -700,16 +777,16 @@ def split_slide(deck: Deck, state, n: int) -> None:
     one_table(lead, MARGIN, LEFT_W)
     # The call-out: the one number the slide is about, big, with what it means in words.
     h = Inches(3.2)
-    panel(slide, RIGHT_X - Inches(0.1), top, RIGHT_W + Inches(0.1), h)
-    x, w = RIGHT_X + Inches(0.15), RIGHT_W - Inches(0.3)
+    panel(slide, RIGHT_X - Inches(0.1), top, RIGHT_W + Inches(0.1), h, colour=DARK)
+    x, w = RIGHT_X + Inches(0.2), RIGHT_W - Inches(0.4)
     add_text(slide, "All" if top_share == "100%" else top_share, x, top + Inches(0.3), w, Inches(1.0), size=54,
-             bold=True, color=ACCENT if lead.kind == "losses" else NAVY, space_after=0, head=True)
+             bold=True, color=ACCENT, space_after=0, head=True)
     add_text(slide, f"of the {metric} {word} came from {top_seg}", x, top + Inches(1.35), w, Inches(0.8),
-             size=SIZE_LEAD, color=TEXT, space_after=0)
+             size=SIZE_LEAD, color=WHITE, space_after=0)
     dimension = words(str(result.args.get("dimension", "")).split(".")[-1]) or "segment"
     other = ("grew" if lead.kind == "losses" else "fell")
     add_text(slide, f"No {dimension} {other}, so there is nothing offsetting this.", x, top + Inches(2.3), w,
-             Inches(0.7), size=SIZE_SMALL, color=MUTED, space_after=0)
+             Inches(0.7), size=SIZE_SMALL, color=ICE, space_after=0)
 
 
 def next_steps_slide(deck: Deck, state, recommendations: list[str], keep: list[int]) -> None:
@@ -718,7 +795,7 @@ def next_steps_slide(deck: Deck, state, recommendations: list[str], keep: list[i
     questions = list(dict.fromkeys([*checks, *result.next_questions]))[:4]
     if not recommendations and not questions:
         return
-    slide = deck.content("Recommended next steps")
+    slide = deck.content("Recommended next steps", eyebrow="Next steps")
     left_w = E(CONTENT_W * 0.56) if questions else CONTENT_W
     section_label(slide, "What to do", MARGIN, BODY_TOP, left_w)
     y = BODY_TOP + Inches(0.5)
@@ -746,7 +823,7 @@ def next_steps_slide(deck: Deck, state, recommendations: list[str], keep: list[i
 
 def appendix(deck: Deck, state, keep: list[int]) -> None:
     run = state.analysis
-    deck.divider("Appendix", "Supporting tables, data notes and how the numbers were produced")
+    deck.divider("Appendix", "Supporting tables, data notes and how the numbers were produced", eyebrow="Appendix")
     # Supporting tables: as many as fit on a slide, each under its own small title.
     tables = [(n, t) for n in keep for t in finding_tables(run.result.findings[n - 1], run.results_by_id, state.context)
               if not t.kind]   # the losses and gains tables have their own slide
@@ -756,8 +833,8 @@ def appendix(deck: Deck, state, keep: list[int]) -> None:
         rows = min(len(t.rows), 7)
         need = Inches(0.45) + ROW_H * (rows + 1) + (Inches(0.35) if t.note else 0)
         if slide is None or y + need > limit:
-            slide, y = deck.content("Supporting tables"), BODY_TOP
-        section_label(slide, f"Finding {keep.index(n) + 1}: {t.title}", MARGIN, y, CONTENT_W, NAVY)
+            slide, y = deck.content("Supporting tables", eyebrow="Appendix"), BODY_TOP
+        subheading(slide, f"Finding {keep.index(n) + 1}: {t.title}", MARGIN, y, CONTENT_W)
         shown = SummaryTable(title=t.title, header=t.header, rows=t.rows[:rows], numeric=t.numeric)
         add_table(slide, shown, MARGIN, y + Inches(0.42), CONTENT_W)
         y += Inches(0.45) + ROW_H * (rows + 1)
@@ -767,7 +844,7 @@ def appendix(deck: Deck, state, keep: list[int]) -> None:
         y += Inches(0.3)
     # Data notes and method.
     notes = [*run.result.caveats, *[f"Not established: {x}" for x in run.result.not_established]]
-    slide = deck.content("Data notes and method")
+    slide = deck.content("Data notes and method", eyebrow="Appendix")
     half = E((CONTENT_W - Inches(0.6)) / 2)
     room = FOOTER_TOP - Inches(0.3) - BODY_TOP - Inches(0.5)
     notes = notes or ["No limitations were recorded."]
@@ -800,6 +877,7 @@ def build_slides(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
     takeaways = [fill(t, numbers) for t in draft.key_takeaways]
     summary_slide(deck, state, title, takeaways, fill(draft.executive_summary, numbers))
     for n in keep:
+        deck.finding += 1
         finding_slide(deck, state, n, charts.get(n))
         split_slide(deck, state, n)
     next_steps_slide(deck, state, [fill(r, numbers) for r in draft.recommendations], keep)
