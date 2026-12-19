@@ -25,10 +25,11 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from agents.report_agent import ReportNumber, fill
-from core.formatting import format_period, format_value, unit_from_label
+from core.formatting import format_change, format_period, format_value, unit_from_label
 from core.naming import learn
 from dashboard.tables import finding_tables, humanize, tables_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
+from reports.style import BASE_CSS, font_css
 from schemas.report import ChartSpec, ReportDraft
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -41,10 +42,13 @@ def chart_html(spec: ChartSpec, results: dict, context, first: bool) -> str:
     fig = build_figure(spec, result, unit_for(spec, result, context))
     if fig is None:  # a table spec: the finding's own table already shows these rows, so don't repeat them
         return ""
-    fixed = fig.layout.width is not None   # Day 6: bar charts are sized to their number of bars
-    return fig.to_html(full_html=False, include_plotlyjs=True if first else False,
-                       default_width=f"{fig.layout.width}px" if fixed else "100%",
-                       config=plotly_config(spec.title, responsive=not fixed))
+    # Bar charts are sized to their number of bars. That size becomes a maximum, so a chart never
+    # grows wider than its card: it fills the card when the card is narrower.
+    width = fig.layout.width
+    fig.update_layout(width=None, autosize=True)
+    html = fig.to_html(full_html=False, include_plotlyjs=True if first else False,
+                       default_width="100%", config=plotly_config(spec.title, responsive=True))
+    return f"<div style='max-width:{width}px'>{html}</div>" if width else html
 
 
 def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: list[int],
@@ -82,6 +86,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
 
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"]))
     html = env.get_template("report.html.j2").render(
+        fonts=font_css(), base_css=BASE_CSS,
         title=fill(draft.title, numbers),
         summary=fill(draft.executive_summary, numbers),
         takeaways=[fill(t, numbers) for t in draft.key_takeaways],
@@ -89,7 +94,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
         question=run.question, run_id=state.run_id, model=run.model, approved_by=approved_by,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
         kpis=[{"metric": humanize(k.metric), "value": format_value(k.value_b, k.unit), "previous": format_value(k.value_a, k.unit),
-               "change": None if k.pct_change is None else f"{k.pct_change:+.1f}%",
+               "change": None if k.pct_change is None else format_change(k.pct_change, "percent"),
                "down": (k.pct_change or 0) < 0, "period_a": format_period(k.period_a),
                "period_b": format_period(k.period_b)}
               for k in state.kpis],

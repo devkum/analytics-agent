@@ -188,6 +188,7 @@ def tabbed_html(plan, pages: list[tuple[str, str]], also: list[str], headlines: 
     holds that topic's full self-contained report.
     """
     from html import escape
+    from reports.style import font_css
     cards = "".join(
         f"<div class='card'><div class='role'>{escape(g.topic)}</div><h3>{escape(g.question)}</h3><ul>"
         + "".join(f"<li>{escape(h)}</li>" for h in heads) + "</ul></div>"
@@ -197,18 +198,19 @@ def tabbed_html(plan, pages: list[tuple[str, str]], also: list[str], headlines: 
     frames = "".join(f"<iframe class='pane' id='t{i}' srcdoc=\"{escape(doc, quote=True)}\"></iframe>"
                      for i, (_, doc) in enumerate(pages, start=1))
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{escape(plan.title)}</title>
+<style>{font_css()}</style>
 <style>
 body{{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:#F6F5F0;color:#3A4558}}
 header{{padding:24px 40px 0}} h1{{font-family:'Space Grotesk',Inter,sans-serif;color:#14213D;margin:.2rem 0 1rem}}
 .eyebrow,.role{{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:#A8500A;font-weight:700}}
-nav{{display:flex;gap:4px;padding:0 40px;border-bottom:1px solid #E2E0D8}}
-nav button{{border:0;background:none;padding:10px 16px;font:inherit;color:#6A7179;cursor:pointer;border-bottom:2px solid transparent}}
-nav button.on{{color:#14213D;font-weight:600;border-color:#F08A24}}
+nav{{display:flex;gap:22px;padding:0 40px;border-bottom:1px solid #E2E0D8}}
+nav button{{border:0;background:none;padding:10px 2px;font:inherit;color:#6A7179;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}}
+nav button.on{{color:#14213D;font-weight:700;border-color:#F08A24}}
 .pane{{display:none;width:100%;height:calc(100vh - 150px);border:0;background:#fff}} .pane.on{{display:block}}
 #overview{{padding:24px 40px;max-width:1100px}} #overview.pane{{height:auto;background:none}}
 .summary{{font-size:1.05rem;line-height:1.6;color:#14213D}}
 .cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:20px 0}}
-.card{{background:#fff;border:1px solid #E2E0D8;border-radius:8px;padding:16px 20px}}
+.card{{background:#fff;border:1px solid #E2E0D8;border-radius:10px;padding:16px 20px}}
 .card h3{{margin:.3rem 0 .5rem;color:#14213D;font-size:1rem}} .card li{{margin:.25rem 0}}
 </style></head><body>
 <header><div class="eyebrow">Combined report · separate topics</div><h1>{escape(plan.title)}</h1></header>

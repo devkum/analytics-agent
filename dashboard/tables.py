@@ -615,7 +615,7 @@ def table_html(t: SummaryTable) -> str:
             f"<td style='{cell}text-align:{'right' if num else 'left'};"
             f"{'font-variant-numeric:tabular-nums;' if num else ''}"
             f"{'font-weight:600;' if row and row[0] == 'Total' else ''}"
-            f"{'color:#D0603E;' if num and v.startswith('-') else ''}'>{escape(v)}</td>"
+            f"{'color:#A8500A;' if num and v.startswith('-') else ''}'>{escape(v)}</td>"
             for v, num in zip(row, t.numeric)) + "</tr>"
         for row in t.rows)
     lines = "".join(f"<p style='margin:6px 0 0;font-size:14px;color:inherit'><em>{escape(x)}</em></p>"

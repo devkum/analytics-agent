@@ -48,6 +48,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core import database, sql_guard
 from core.naming import label
+from reports.style import BASE_CSS, font_css
 from schemas.context import DatasetContext, MetricDef
 from tools.base import ToolError, clean_value, join_keys, q, resolve_table
 
@@ -227,6 +228,13 @@ def quality_summary(state) -> dict | None:
     }
 
 
+def headline(context) -> str:
+    """The page title: the first sentence of the dataset summary, cut short (e.g. "An online retailer")."""
+    text = (context.domain_summary or "").strip()
+    first = re.split(r"(?<=[.;:])\s|,\s| with | that | selling ", text, maxsplit=1)[0].rstrip(".;:")
+    return first if 3 <= len(first) <= 60 else "Data dashboard"
+
+
 def build_dashboard(state, path: Path | None = None) -> Path:
     """Write runs/<run_id>/dashboard.html from the clean tables and the approved semantic layer."""
     tables = fact_tables(state.context)
@@ -236,12 +244,13 @@ def build_dashboard(state, path: Path | None = None) -> Path:
     data = {"pages": pages, "quality": quality_summary(state)}
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"]))
     html = env.get_template("dashboard.html.j2").render(
-        title="Data dashboard",
+        title="Data dashboard", headline=headline(state.context),
         summary=state.context.domain_summary, run_id=state.run_id,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
         # "</" inside a <script> would end it early, so it is written as "<\/" (same text to JavaScript).
         data_json=json.dumps(data, separators=(",", ":")).replace("</", "<\\/"),
         plotly_js=plotly.offline.get_plotlyjs(),
+        fonts=font_css(), base_css=BASE_CSS,
     )
     path = path or state.logger.path.parent / "dashboard.html"
     path.write_text(html, encoding="utf-8")
