@@ -18,7 +18,7 @@ Analogy: the exact values stay in the cells; this is the cell formatting.
 from dataclasses import dataclass, field
 from html import escape
 
-from core.naming import is_abbreviation, label, learn, words
+from core.naming import is_abbreviation, label, learn, value_text, words
 from core.formatting import format_change, format_period, format_pts, format_value
 from schemas.context import DatasetContext
 from tools.base import ToolResult, pct_change
@@ -327,7 +327,7 @@ def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
     shown = r.rows[:BREAKDOWN_ROWS - 1] if total_known and r.row_count > BREAKDOWN_ROWS else r.rows[:BREAKDOWN_ROWS]
     rows = []
     for row in shown:
-        cells = [str(row["segment"]), format_value(row["value_a"], unit), format_value(row["value_b"], unit),
+        cells = [value_text(row["segment"]), format_value(row["value_a"], unit), format_value(row["value_b"], unit),
                  format_change(row["change"], unit), format_change(row["pct_change"], "percent")]
         if effect:
             cells.append(format_pts(row.get("contribution_pts")))
@@ -374,7 +374,7 @@ def split_table(cid: str, r: ToolResult, context, side: str) -> SummaryTable | N
     count = s.get("falling_segments" if side == "losses" else "growing_segments", len(rows_in))
     shown = rows_in[:BREAKDOWN_ROWS - 1] if count > BREAKDOWN_ROWS else rows_in[:BREAKDOWN_ROWS]
     sign = -1 if side == "losses" else 1
-    rows = [[str(row["segment"]), format_change(row["change"], unit), share_text(row[key])] for row in shown]
+    rows = [[value_text(row["segment"]), format_change(row["change"], unit), share_text(row[key])] for row in shown]
     left = count - len(shown)
     if left > 0:
         rest = gross - sum(abs(row["change"]) for row in shown)
@@ -446,6 +446,62 @@ def trend_table(cid: str, r: ToolResult, context) -> SummaryTable | None:
                              + (" Part-covered periods at the edges are left out." if partial else ""))
 
 
+PERIOD_WORDS = ("period", "window", "month", "week", "date", "year", "quarter", "when", "before", "after", "phase")
+NOT_ADDITIVE = ("avg", "average", "mean", "rate", "pct", "percent", "share", "ratio", "median", "per_")
+
+
+def _period_order(values: list[str]) -> list[str]:
+    """Two period labels in time order: 'Before ...' first, otherwise dates or text sorted."""
+    low = [str(v).lower() for v in values]
+    if any(x.startswith(("before", "pre", "earlier", "previous")) for x in low):
+        return sorted(values, key=lambda v: 0 if str(v).lower().startswith(("before", "pre", "earlier", "previous")) else 1)
+    return sorted(values, key=str)
+
+
+def pivot_table(cid: str, r: ToolResult, context) -> SummaryTable | None:
+    """
+    A long result (one row per category and period) turned into the comparison layout people expect:
+      status     win  n                 Order status   Before 1 Nov   From 1 Nov   Change   % change
+      cancelled  A    9        ->        Cancelled      9              3            -6       -66.7%
+      cancelled  B    3                  ...
+    Applies when a result has two text columns, one of them with exactly two values (the periods),
+    and one number.
+    """
+    if not r.rows or len(r.columns) != 3:
+        return None
+    nums = [c for c in r.columns if all(is_number(row.get(c)) or row.get(c) is None for row in r.rows)]
+    texts = [c for c in r.columns if c not in nums]
+    if len(nums) != 1 or len(texts) != 2:
+        return None
+    two = [c for c in texts if len({str(row.get(c)) for row in r.rows}) == 2]
+    if not two:
+        return None
+    period = next((c for c in two if any(w in c.lower() for w in PERIOD_WORDS)), two[-1])
+    category = next(c for c in texts if c != period)
+    measure = nums[0]
+    a, b = _period_order(list({str(row.get(period)) for row in r.rows}))
+    cells: dict[str, dict[str, float]] = {}
+    for row in r.rows:
+        cells.setdefault(str(row.get(category)), {})[str(row.get(period))] = row.get(measure)
+    unit = "count" if not any(w in measure.lower() for w in NOT_ADDITIVE) else ""
+    out = []
+    ordered = sorted(cells, key=lambda k: -abs((cells[k].get(a) or 0)))
+    for key in ordered:
+        va, vb = cells[key].get(a), cells[key].get(b)
+        change = None if va is None or vb is None else vb - va
+        out.append([value_text(key), format_value(va, unit), format_value(vb, unit), format_change(change, unit),
+                    format_change(pct_change(va, vb), "percent")])
+    if unit == "count":
+        ta = sum(cells[k].get(a) or 0 for k in cells)
+        tb = sum(cells[k].get(b) or 0 for k in cells)
+        out.append(["Total", format_value(ta, unit), format_value(tb, unit), format_change(tb - ta, unit),
+                    format_change(pct_change(ta, tb), "percent")])
+    header = [label(category), value_text(a), value_text(b), "Change", "% change"]
+    title = r.args.get("title") or f"{label(measure)} by {words(category)}"
+    return SummaryTable(title=title, header=header, rows=out, numeric=[False, True, True, True, True],
+                        sources=[cid], note=f"{label(measure)}.")
+
+
 def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
     """Any other result: its first rows with numbers formatted (trend, top_n, run_sql, ...)."""
     if r.tool == "trend":
@@ -461,8 +517,11 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
         title = (f"{r.args.get('order', 'top').title()} {plural(humanize(r.args['dimension'].split('.')[-1]))} by "
                  f"{words(r.args['metric'])}, {format_period(r.args.get('period', ''))}")
     else:
+        pivot = pivot_table(cid, r, context)
+        if pivot:
+            return pivot
         keys = [c for c in r.columns if c not in ("small_sample",)][:6]
-        header, title = [humanize(k) for k in keys], f"Result of {cid}"
+        header, title = [humanize(k) for k in keys], r.args.get("title") or humanize(r.tool)
     rows_in = r.rows
     if r.tool == "trend":   # Day 6: a part-covered edge period (a 2-day week) would look like a collapse
         partial = set(r.summary.get("partial_periods_left_out", []))
@@ -472,7 +531,7 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
     if r.tool == "trend":
         for row in formatted:
             row["period"] = format_period(row.get("period", ""), r.args.get("grain", ""))
-    rows = [[str(row.get(k, "")) for k in keys] for row in formatted]
+    rows = [[value_text(row.get(k, "")) for k in keys] for row in formatted]
     numeric = [any(isinstance(x.get(k), (int, float)) and not isinstance(x.get(k), bool) for x in shown) for k in keys]
     note = f"Showing {len(shown)} of {r.row_count} rows." if r.row_count > len(shown) else ""
     if len(rows_in) < len(r.rows):

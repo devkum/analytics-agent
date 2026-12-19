@@ -141,3 +141,17 @@ def test_abbreviations_keep_their_capitals():
     from core.naming import label, words
     assert label("mrr") == "MRR" and words("net_mrr") == "net MRR" and label("partner_id") == "Partner ID"
     assert label("avg_order_value") == "Avg order value"
+
+
+def test_long_custom_query_result_is_pivoted_and_readable():
+    from tools.base import ToolResult
+    from dashboard.tables import list_table
+    rows = [dict(status=s, period=p, orders=n) for s, p, n in [
+        ("cancelled", "Before 1 Nov 2026", 9), ("cancelled", "From 1 Nov 2026", 3),
+        ("delivered", "Before 1 Nov 2026", 114), ("delivered", "From 1 Nov 2026", 64)]]
+    r = ToolResult(tool="run_sql", args={"title": "Pune orders by status"}, columns=["status", "period", "orders"],
+                   rows=rows, row_count=4)
+    t = list_table("t13", r, None)
+    assert t.title == "Pune orders by status"
+    assert t.header == ["Status", "Before 1 Nov 2026", "From 1 Nov 2026", "Change", "% change"]
+    assert t.rows[0] == ["Delivered", "114", "64", "-50", "-43.9%"] and t.rows[-1][0] == "Total"

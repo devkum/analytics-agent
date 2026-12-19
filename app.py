@@ -992,10 +992,9 @@ def show_chart(spec, results, key: str) -> None:
     """Draw a checked ChartSpec from its tool result (a table if it is a table spec)."""
     result = results[spec.source]
     fig = build_figure(spec, result, unit_for(spec, result, ss.state.context))
-    if fig is None:
-        st.caption(spec.title)
-        st.dataframe(pd.DataFrame(formatted_rows(result, ss.state.context, chart_rows(spec, result))),
-                     hide_index=True, width="stretch")
+    if fig is None:   # a table spec: the finding's own table shows these rows, so nothing is repeated
+        st.caption(f"{spec.title}: shown as the table under the finding.")
+        return
     else:
         # theme=None: draw the chart exactly as our code styled it. Streamlit's own theme would
         # otherwise override the fonts, colours and spacing (the report never had that problem).

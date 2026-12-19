@@ -39,12 +39,8 @@ def chart_html(spec: ChartSpec, results: dict, context, first: bool) -> str:
     """A chart as an HTML snippet. The first chart carries the Plotly library; the rest reuse it."""
     result = results[spec.source]
     fig = build_figure(spec, result, unit_for(spec, result, context))
-    if fig is None:  # a table spec: a plain HTML table of the rows
-        rows = chart_rows(spec, result)[:20]
-        head = "".join(f"<th>{escape(c)}</th>" for c in result.columns)
-        body = "".join("<tr>" + "".join(f"<td>{escape(format_value(r.get(c)))}</td>" for c in result.columns) + "</tr>"
-                       for r in rows)
-        return f"<p class='chart-title'>{escape(spec.title)}</p><table class='data'><tr>{head}</tr>{body}</table>"
+    if fig is None:  # a table spec: the finding's own table already shows these rows, so don't repeat them
+        return ""
     fixed = fig.layout.width is not None   # Day 6: bar charts are sized to their number of bars
     return fig.to_html(full_html=False, include_plotlyjs=True if first else False,
                        default_width=f"{fig.layout.width}px" if fixed else "100%",

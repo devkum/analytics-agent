@@ -119,8 +119,9 @@ def test_tools_use_clean_tables_once_they_exist(tmp_path, tiny_context):
      "Dimensions you can group by"),
     ("compare_periods", {"metric": "revenue", "period_a": "October", "period_b": "2026-11"}, "not understood"),
     ("compare_periods", {"metric": "revenue"}, "Invalid arguments"),
-    ("run_sql", {"sql": "DROP TABLE orders"}, "SQL guard"),
-    ("run_sql", {"sql": "SELECT revenue FROM orders"}, "does not exist"),
+    ("run_sql", {"sql": "DROP TABLE orders", "title": "x"}, "SQL guard"),
+    ("run_sql", {"sql": "SELECT revenue FROM orders", "title": "x"}, "does not exist"),
+    ("run_sql", {"sql": "SELECT city AS win, COUNT(*) AS n FROM orders GROUP BY 1", "title": "x"}, "Rename these output columns"),
     ("make_coffee", {}, "Unknown tool"),
 ])
 def test_mistakes_come_back_as_readable_errors(tiny_db, tiny_context, name, args, message):

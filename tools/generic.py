@@ -64,10 +64,26 @@ def describe_table(con: duckdb.DuckDBPyConnection, context: DatasetContext, tabl
     )
 
 
-def run_sql(con: duckdb.DuckDBPyConnection, context: DatasetContext, sql: str) -> ToolResult:
+# Column names a person can't read. The table a reviewer sees uses the query's own column
+# names, so a custom query must name its columns in words ("orders", "period"), not "n" or "win".
+CRYPTIC = {"n", "cnt", "ct", "num", "val", "v", "x", "y", "c", "k", "win", "grp", "agg", "tmp", "col", "res",
+           "a", "b", "t", "s", "m", "d", "p", "q", "r", "w", "f", "g", "h", "z", "sum", "avg", "count", "max", "min"}
+
+
+def cryptic_columns(columns: list[str]) -> list[str]:
+    """Output columns a reader could not understand: one or two letters, or a code word like 'cnt'."""
+    return [c for c in columns if c.lower() in CRYPTIC or len(c) <= 2 or c.lower().startswith(("count_star", "sum(", "count("))]
+
+
+def run_sql(con: duckdb.DuckDBPyConnection, context: DatasetContext, sql: str, title: str = "") -> ToolResult:
     columns, rows, ran = run_query(con, sql)
+    bad = cryptic_columns(columns)
+    if bad:
+        raise ToolError(
+            f"Rename these output columns so a reader understands them without the SQL: {', '.join(bad)}. Use "
+            f"words, e.g. COUNT(*) AS orders, and label periods with real dates ('Before 1 Nov 2026'), not A/B.")
     return ToolResult(
-        tool="run_sql", args={"sql": sql}, columns=columns, rows=rows[: config.TOOL_MAX_ROWS],
+        tool="run_sql", args={"sql": sql, "title": title}, columns=columns, rows=rows[: config.TOOL_MAX_ROWS],
         row_count=len(rows), sql=[ran],
         note=NO_DATA if not rows else (
             f"Showing {config.TOOL_MAX_ROWS} of {len(rows)} rows." if len(rows) > config.TOOL_MAX_ROWS else ""),

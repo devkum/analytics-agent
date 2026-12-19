@@ -24,7 +24,7 @@ def results_for(tiny_db, tiny_context):
         "t2": ("breakdown_by", {"metric": "revenue", "dimension": "city", **OCT_NOV}),
         "t3": ("decompose_metric", {"total_metric": "revenue", "count_metric": "order_count", **OCT_NOV}),
         "t4": ("trend", {"metric": "revenue", "start": "2026-10", "end": "2026-11", "grain": "month"}),
-        "t5": ("run_sql", {"sql": "SELECT city, COUNT(*) AS n FROM orders GROUP BY city"}),
+        "t5": ("run_sql", {"sql": "SELECT city, COUNT(*) AS orders FROM orders GROUP BY city", "title": "Orders by city"}),
     }
     return {cid: run_tool(name, args, tiny_context, tiny_db) for cid, (name, args) in calls.items()}
 
