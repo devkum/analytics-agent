@@ -246,6 +246,11 @@ def test_follow_up_keeps_the_first_analysis_and_combines(state):   # runs last: 
     from pptx import Presentation
     slides = [" ".join(sh.text_frame.text for sh in sl.shapes if sh.has_text_frame) for sl in Presentation(str(pptx)).slides]
     assert sum("TOPIC" in t for t in slides) == 2
+    # Switching back to analysis 1 saves analysis 2 first; numbers are never reused.
+    orchestrator.switch_to(state, 1)
+    assert state.analysis_number == 1 and [a.number for a in state.analyses] == [2]
+    orchestrator.archive_current(state)
+    assert [a.number for a in state.analyses] == [1, 2] and state.analysis_number == 3
 
 
 def test_signs_and_shares_read_like_a_person_wrote_them():

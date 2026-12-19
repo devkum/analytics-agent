@@ -211,6 +211,11 @@ def test_report_checkpoint(app):
     click(at, "Approve the storyline and build")
     html, pptx = state.combined_paths
     assert html.exists() and pptx.exists() and "Pune drove the decline" in html.read_text(encoding="utf-8")
+    # Work on an earlier analysis again (e.g. to build its report): the current one is saved first.
+    click(at, "Work on this analysis")
+    state = at.session_state["state"]
+    assert at.title[0].value == "8. Findings" and state.analysis_number == 1
+    assert [a.number for a in state.analyses] == [2] and state.analyses[0].report_path is not None
 
 
 def test_add_a_metric_in_plain_english(tmp_path, monkeypatch):
