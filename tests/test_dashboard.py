@@ -54,6 +54,27 @@ def test_metrics_that_cant_be_added_are_never_filtered(tiny_db):
 def test_dashboard_file_is_self_contained(tiny_db, tiny_context, tmp_path):
     state = SimpleNamespace(context=tiny_context, db_path=tiny_db, run_id="test", logger=None)
     html = build_dashboard(state, tmp_path / "dashboard.html").read_text(encoding="utf-8")
-    data = json.loads(html.split("const CUBE = ")[1].split(";\n")[0])
-    assert data["months"] == ["2026-10", "2026-11"]
+    data = json.loads(html.split("const DATA = ")[1].split(";\n")[0])
+    assert data["pages"][0]["months"] == ["2026-10", "2026-11"] and data["pages"][0]["title"] == "Orders"
+    assert data["quality"] is None          # no data quality report in this bare state
     assert "Plotly" in html and "<select" in html and "No AI was" in html
+
+
+def test_dashboard_has_a_tab_per_subject_area_and_a_quality_tab(tmp_path):
+    """Day 6: the SaaS demo has three tables with metrics over time, so three tabs, plus Overview and Data quality."""
+    from data.generate_saas import generate
+    from core import ingestion
+    from tests.saas_context import SAAS_CONTEXT
+    raw, db = tmp_path / "raw", tmp_path / "saas.duckdb"
+    generate(raw)
+    ingestion.load_csvs(raw, db_path=db)
+    ctx = DatasetContext.model_validate(SAAS_CONTEXT)
+    quality = SimpleNamespace(quality_score=99.0, issues=[])
+    state = SimpleNamespace(context=ctx, db_path=db, run_id="t", logger=None, dq_report=quality, after_report=quality,
+                            steps=[], issue_actions={})
+    html = build_dashboard(state, tmp_path / "d.html").read_text(encoding="utf-8")
+    data = json.loads(html.split("const DATA = ")[1].split(";\n")[0])
+    assert [p["title"] for p in data["pages"]] == ["Subscriptions", "Product usage", "Support tickets"]
+    assert data["quality"]["before"] == 99.0 and "__rows" in data["pages"][0]["measures"]
+    mrr = next(m for m in data["pages"][0]["metrics"] if m["name"] == "mrr")
+    assert mrr["label"] == "MRR"

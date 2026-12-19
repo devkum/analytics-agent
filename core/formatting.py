@@ -24,7 +24,7 @@ def compact(value: float) -> str:
             scaled = v / (size if letter != "K" else 1e3)
             text = f"{scaled:.3g}" if scaled < 1000 else f"{scaled:,.0f}"
             return f"{sign}{text}{letter}"
-    text = f"{v:,.2f}".rstrip("0").rstrip(".")
+    text = f"{v:,.0f}" if v >= 1000 else f"{v:,.2f}".rstrip("0").rstrip(".")   # 4,768, not 4,767.5
     return f"{sign}{text}"
 
 
