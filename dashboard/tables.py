@@ -622,11 +622,11 @@ def table_html(t: SummaryTable) -> str:
     A real HTML table with the styles written inline, so it pastes cleanly, borders
     and alignment included, into Google Docs, Sheets, Word and PowerPoint.
 
-    Dark-mode fix: the text colour is no longer fixed to near-black. It is
-    inherited from the page ("color:inherit"), so it is dark on a light page or
-    document and light in the app's dark theme. Before, black text sat on Streamlit's
-    dark background and the table looked empty. Muted text uses opacity instead of a
-    grey, and the lines are a see-through grey, so both work on either background.
+    Works in light and dark mode: the text colour is inherited from the page
+    ("color:inherit"), so it is dark on a light page or document and light in the
+    app's dark theme. A fixed near-black would vanish on a dark background. Muted
+    text uses opacity instead of a grey, and the lines are a see-through grey, so
+    both work on either background.
     """
     line = "rgba(128,128,128,0.35)"
     cell = f"padding:6px 12px;border-bottom:1px solid {line};font-size:14px;color:inherit;"
