@@ -9,6 +9,7 @@ checkpoints instead.
     python run_demo.py --question "Which acquisition channel brings the highest-value customers?"
     python run_demo.py --data path/to/csvs  # your own CSV folder (pair it with --question)
     python run_demo.py --quality-only       # free: load, profile and the data quality report, no AI
+    python run_demo.py --data path/to/csvs --quality-only   # a free quality check of any CSV folder
 
 Steps:
   1-5. load and profile the CSVs, semantic layer, quality checks, cleaning, analysis plan
