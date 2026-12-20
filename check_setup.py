@@ -3,7 +3,8 @@ check_setup.py: is my API key working? Makes ONE tiny call to Claude.
 
     python check_setup.py
 
-Costs a tiny fraction of a cent (a few hundred tokens on Haiku).
+Costs a tiny fraction of a cent (a few hundred tokens on Haiku). If it fails,
+the message says why (for example, no .env file yet).
 """
 
 from pydantic import BaseModel
