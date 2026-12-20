@@ -1,5 +1,5 @@
 """
-core/glossary.py: one-line meanings for the words a reviewer has to judge (Day 5).
+core/glossary.py: one-line meanings for the words a reviewer has to judge.
 
 They appear as small (?) info icons next to the term in the app, so you never
 have to leave the page to remember what "additive" or "match rate" means. Each
@@ -42,7 +42,7 @@ TERMS = {
                        "the same way for growing segments.",
     "step_cap": "The most tool calls the agent may make: about 2 per plan step and per instruction of yours, plus "
                 "3 spare, at most 30. The budget cap is the real cost guard.",
-    # Day 7: the statistical lens
+    # The statistical lens
     "statistical_checks": "Checks that make the answer trustworthy, picked for the kind of question: is the change "
                           "real or noise, how much is the calendar, did the mix shift, does it hold without "
                           "extreme values. They change a finding's confidence, and become a finding only when "

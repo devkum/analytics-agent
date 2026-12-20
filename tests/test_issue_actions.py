@@ -1,5 +1,5 @@
 """
-Tests for the in-app action per data quality issue (Day 5). No AI involved.
+Tests for the in-app action per data quality issue. No AI involved.
 
 Uses the demo data, which has planted problems (duplicates, empty cities,
 unknown products, negative and placeholder amounts, deliveries before orders).
@@ -73,7 +73,7 @@ def test_fill_only_for_empty_cells_and_your_own_sql_is_guarded(demo):
 
 
 def test_claude_recommends_an_action_and_code_checks_it(tiny_context):
-    """Day 6: a recommendation per issue is kept only if that action makes sense for the issue."""
+    """A recommendation per issue is kept only if that action makes sense for the issue."""
     from agents.quality_agent import explain_issues
     from schemas.quality import DQIssue, DQReport
     from tests.fakes import FakeLLM

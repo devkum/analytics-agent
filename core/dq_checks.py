@@ -2,7 +2,7 @@
 core/dq_checks.py: fixed, repeatable data quality checks, plus a quality score.
 
 No AI here. "How many rows have an empty city?" has one exact answer, and it
-must be the same every time, so code counts it. On Day 2 the AI only EXPLAINS
+must be the same every time, so code counts it. The AI only EXPLAINS
 each issue in business terms and suggests fixes; it never does the counting.
 
 The checks are generic: they work on any tables, not just e-commerce. They
@@ -13,7 +13,7 @@ find what to check from the data itself (column types and names):
   duplicate_keys   the same id with different details (e.g. two versions of order O000123)
   negative_values  numbers below zero (may be valid, e.g. refunds, so medium severity)
   outliers         numbers wildly larger than almost all others (more than 5x the 99th percentile)
-  unusual_values   Day 7: statistically unusual numbers, by two standard rules that must agree:
+  unusual_values   statistically unusual numbers, by two standard rules that must agree:
                    beyond the IQR fences (Q1 - 3 x IQR, Q3 + 3 x IQR) and a robust z-score above 3.5.
                    These may be genuine (one huge order), so the issue says "check before removing";
                    the action "Cap at the 1st and 99th percentile" limits their pull without losing rows.
@@ -24,7 +24,7 @@ find what to check from the data itself (column types and names):
 How "id" columns are recognised: the name ends in "_id". A table's first column
 is treated as its key if it ends in "_id" and at least 95% of its values are
 unique. When two tables share a key name, the one named after it owns it
-(order_id belongs to orders). On Day 2 the semantic layer (AI + your review) confirms keys and joins.
+(order_id belongs to orders). The semantic layer (AI + your review) confirms keys and joins.
 """
 
 import math
@@ -191,7 +191,7 @@ def nice(v: float) -> str:
 
 def check_unusual_values(con, profile: TableProfile) -> list[DQIssue]:
     """
-    Day 7: numbers far outside the usual spread. A value is unusual when BOTH standard rules agree:
+    Numbers far outside the usual spread. A value is unusual when BOTH standard rules agree:
       IQR fence   below Q1 - 3 x IQR or above Q3 + 3 x IQR (IQR = width of the middle half of values)
       robust z    more than 3.5 'typical deviations' from the median (MAD-based, so outliers can't hide themselves)
     The fences come from core/stats.py; DuckDB only supplies Q1, Q3, the median and the MAD.

@@ -1,5 +1,5 @@
 """
-Tests for the readable findings tables (Day 5; Day 6 driver lines in points). No AI involved.
+Tests for the readable findings tables (driver lines in points). No AI involved.
 
 On the tiny database, revenue goes 1000 -> 1500 (Oct -> Nov), orders 4 -> 5 and
 revenue per order 250 -> 300. Half the rise comes from more orders
@@ -47,7 +47,7 @@ def test_breakdown_table_and_its_driver_line(tiny_db, tiny_context):
     assert t.header == ["City", "Oct 2026", "Nov 2026", "Change", "% change", "Effect on total"]
     assert t.rows[0] == ["Delhi", "700", "1,400", "+700", "+100.0%", "+70.0%"]   # biggest mover first
     assert t.rows[-1] == ["Total", "1,000", "1,500", "+500", "+50.0%", "+50.0%"]  # effects add up to the total %
-    # Day 6: gains and losses split on their own, never "140% of the net change"
+    # Gains and losses split on their own, never "140% of the net change"
     assert t.driver == ("Revenue grew 50.0% (+500). All of the revenue gained came from Delhi; falls in other cities "
                         "took back 29% of the gains. Without Delhi, revenue would have fallen 66.7%.")
     gains, losses = tables[2], tables[1]
@@ -115,7 +115,7 @@ def test_period_and_points_formatting():
 
 
 def test_html_table_reads_in_dark_mode(tiny_db, tiny_context):
-    """Day 6: no fixed near-black text (it vanished on Streamlit's dark background); colours are inherited."""
+    """No fixed near-black text (it vanished on Streamlit's dark background); colours are inherited."""
     t = finding_tables(finding("t3"), results(tiny_db, tiny_context), tiny_context)[0]
     html = table_html(t)
     assert "#191919" not in html and "color:#666" not in html
@@ -158,7 +158,7 @@ def test_long_custom_query_result_is_pivoted_and_readable():
 
 
 def test_query_dates_read_as_weeks_and_numbers_in_text_are_tidied():
-    """Day 6 review: '2026-10-05' under 'Week start' reads '5–11 Oct 2026'; Claude's '3389' reads '3,389'."""
+    """'2026-10-05' under 'Week start' reads '5–11 Oct 2026'; Claude's '3389' reads '3,389'."""
     from tools.base import ToolResult
     from dashboard.tables import list_table
     from core.formatting import tidy_numbers

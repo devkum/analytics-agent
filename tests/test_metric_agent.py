@@ -1,5 +1,5 @@
 """
-Tests for defining a metric in plain English (Day 5), with a fake Claude.
+Tests for defining a metric in plain English, with a fake Claude.
 
 On the tiny database: delivered revenue Sep none, Oct 1000, Nov 1500 (the
 data stops on 5 Nov, so the sample compares September with October).

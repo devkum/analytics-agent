@@ -1,5 +1,5 @@
 """
-tools/stats_tools.py: the statistical lens (Day 7). Tools that work on ANY dataset, like tools/generic.py.
+tools/stats_tools.py: the statistical lens. Tools that work on ANY dataset, like tools/generic.py.
 
 SQL fetches summary numbers (counts, averages, variances, per-day values); core/stats.py does the maths.
 Every result carries its SQL, so every number can be traced, and a plain-words verdict, so Claude
@@ -678,7 +678,7 @@ def funnel(con: duckdb.DuckDBPyConnection, context: DatasetContext, table: str, 
 
 
 # ---------------------------------------------------------------------------
-# Distribution, with shape and outliers (Day 7 adds these to the Day 2 tool)
+# Distribution, with shape and outliers (adds these to the basic distribution tool)
 # ---------------------------------------------------------------------------
 
 def distribution(con: duckdb.DuckDBPyConnection, context: DatasetContext, column: str,

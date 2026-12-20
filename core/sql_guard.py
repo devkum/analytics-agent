@@ -1,7 +1,7 @@
 """
 core/sql_guard.py: checks any SQL before it is allowed to run.
 
-Later, the AI will write SQL. AI-written SQL can be wrong (a column that does
+The AI writes SQL. AI-written SQL can be wrong (a column that does
 not exist) or dangerous (DELETE, DROP, reading files from the computer). So
 every query passes through validate_sql() first. Analogy: a reviewer who reads
 every query before it touches the database and sends back a clear reason when

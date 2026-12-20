@@ -7,7 +7,7 @@ gatherUsageStats = false
 # Hide Streamlit's own "Deploy" button and developer menu items: this is an app, not a dev tool.
 toolbarMode = "minimal"
 
-# Day 6: the same look as the report, deck and dashboard. Navy for actions, orange only
+# The same look as the report, deck and dashboard. Navy for actions, orange only
 # for bad news, light grey panels, one clean font. A light and a dark version, so the
 # app follows the reader's choice (Settings > Theme).
 [theme]

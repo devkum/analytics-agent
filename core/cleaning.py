@@ -30,7 +30,7 @@ from core.ingestion import profile_table
 from schemas.quality import CleaningProposal, CleaningStep, DateOrderRule, DQReport
 
 INPUT = "{input}"
-FLAG_PREFIX = "dq_flag_"   # Day 5: the only kind of column a cleaning step may add
+FLAG_PREFIX = "dq_flag_"   # The only kind of column a cleaning step may add
 
 
 def steps_from_proposal(proposal: CleaningProposal) -> list[CleaningStep]:
@@ -82,7 +82,7 @@ def check_step(step: CleaningStep, con: duckdb.DuckDBPyConnection, input_table: 
     try:
         before_cols = _columns_of(con, source)
         after_cols = _columns_of(con, guard.sql)
-        # Day 5: one checked exception to "same columns": a "keep and flag" step may add ONE
+        # One checked exception to "same columns": a "keep and flag" step may add ONE
         # true/false column at the end, named dq_flag_..., marking the rows it found.
         flag = (len(after_cols) == len(before_cols) + 1 and after_cols[-1].lower().startswith(FLAG_PREFIX)
                 and [c.lower() for c in before_cols] == [c.lower() for c in after_cols[:-1]])

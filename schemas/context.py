@@ -6,7 +6,7 @@ to fill it with the wrong thing (text where a number should be, a missing
 field), Pydantic raises an error straight away instead of letting bad data
 flow into the next step. These models are the "contracts" between steps.
 
-Day 2 added the semantic layer models (DatasetContext and its parts) at the bottom.
+The semantic layer models (DatasetContext and its parts) are at the bottom.
 """
 
 from typing import Any, Literal
@@ -41,7 +41,7 @@ class TableProfile(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# The semantic layer (Day 2)
+# The semantic layer
 #
 # A "semantic layer" is the business meaning of the data, written down once:
 # what each table and column means, how tables join, and how each metric is

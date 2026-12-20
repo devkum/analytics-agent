@@ -1,5 +1,5 @@
 """
-schemas/report.py: the agreed shapes for charts and the report (Day 4).
+schemas/report.py: the agreed shapes for charts and the report.
 
   ChartSpec    which chart to draw for one finding: the chart type, which tool
                result (t1, t2, ...) it draws from, and which columns go on which

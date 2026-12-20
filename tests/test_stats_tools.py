@@ -1,5 +1,5 @@
 """
-Day 7: the statistical-lens tools on the two demo datasets, where the planted story is known:
+The statistical-lens tools on the two demo datasets, where the planted story is known:
   e-commerce: Pune revenue collapsed in November (a real change); the overall -6.4% is partly calendar.
   SaaS: EMEA Starter accounts that started in October churned (a weak cohort).
 """

@@ -13,11 +13,11 @@ SQL that produced them, so every number can be traced.
   run_sql          any read-only SELECT (the escape hatch), through the guard
   compare_periods  a metric in period A vs period B
   breakdown_by     that change split by a dimension, with each segment's contribution
-                   in percentage points (Day 6), optionally split into volume and value
+                   in percentage points, optionally split into volume and value
   decompose_metric total = count x average: was it fewer orders or smaller ones?
-  trend            a metric over time (day, week or month), with its turning points (Day 6)
+  trend            a metric over time (day, week or month), with its turning points
 
-Day 6: every tool that reads a metric takes optional filters, e.g.
+Every tool that reads a metric takes optional filters, e.g.
 {"city": "Pune"}, so the agent can drill in: "within Pune, which delivery
 partner fell?" That is how an analyst separates a cause from a coincidence.
   distribution     percentiles and a histogram of a measure
@@ -36,7 +36,7 @@ from tools.base import (
 )
 
 NO_DATA = "No rows matched these filters, so there is no evidence either way."
-BLANK = "(blank)"   # Day 6: rows with no value for a dimension, shown as their own segment
+BLANK = "(blank)"   # Rows with no value for a dimension, shown as their own segment
 
 
 def describe_table(con: duckdb.DuckDBPyConnection, context: DatasetContext, table: str) -> ToolResult:
@@ -165,7 +165,7 @@ def breakdown_by(con: duckdb.DuckDBPyConnection, context: DatasetContext, metric
                  count_metric: str | None = None) -> ToolResult:
     """
     Which segments drove the change? For each segment: value in A, value in B,
-    change, % change, and (for additive metrics, Day 6) its contribution in
+    change, % change, and (for additive metrics) its contribution in
     percentage points of the starting total (shown to people as "effect on total,
     %"). Contributions add up to the total % change. The summary also says what
     the change would have been without the biggest mover ("without Pune, revenue
@@ -193,7 +193,7 @@ def breakdown_by(con: duckdb.DuckDBPyConnection, context: DatasetContext, metric
     total_b = sum(r["value_b"] or 0 for r in rows) if m.additive else None
     for r in rows:
         r["contribution_pts"] = contribution_pts(r["change"], total_a) if m.additive else None
-    # Day 6 (Devansh's rule): split the losses and the gains on their own, so each adds up to 100%.
+    # Split the losses and the gains on their own, so each adds up to 100%.
     # "Of the revenue lost, 95% came from Pune" answers the question every reader asks first.
     gross_loss = -sum(r["change"] for r in rows if r["change"] < 0) if m.additive else None
     gross_gain = sum(r["change"] for r in rows if r["change"] > 0) if m.additive else None
@@ -288,7 +288,7 @@ def decompose_metric(con: duckdb.DuckDBPyConnection, context: DatasetContext, to
       average effect = (average_B - average_A) x count_B  "each order was worth more"
 
     The two effects add up exactly to the total change (check it on paper!).
-    Day 6: count_metric is found automatically when left out, each effect is also
+    Count_metric is found automatically when left out, each effect is also
     given in percentage points of the starting total, and filters work here too.
     """
     total_m = get_metric(context, total_metric)
@@ -334,7 +334,7 @@ def decompose_metric(con: duckdb.DuckDBPyConnection, context: DatasetContext, to
 
 def turning_points(rows: list[dict]) -> dict:
     """
-    Day 6: where a trend peaked, bottomed out and moved most, worked out by code,
+    Where a trend peaked, bottomed out and moved most, worked out by code,
     so a trend finding can say "the fall started in the week of 26 October"
     without Claude eyeballing a list of numbers.
     """

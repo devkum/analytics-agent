@@ -1,5 +1,5 @@
 """
-dashboard/stats_tables.py: readable tables for the Day 7 statistical-lens tools. No AI here.
+dashboard/stats_tables.py: readable tables for the statistical-lens tools. No AI here.
 
 Same idea as dashboard/tables.py: the exact values stay in the tool result; this is the cell formatting,
 with headers in words and a one-line takeaway written by code from the tool's own verdict.
