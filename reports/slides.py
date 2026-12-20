@@ -274,7 +274,7 @@ def set_theme_fonts(prs) -> None:
             latin.set("typeface", face)
     scheme = root.find(".//a:fontScheme", ns)
     if scheme is not None:
-        scheme.set("name", "Analytics Agent")
+        scheme.set("name", "Reconclave")
     theme._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
@@ -317,7 +317,7 @@ class Deck:
             run.text = eyebrow.upper()
             run.font.size, run.font.color.rgb, run.font.name = Pt(SIZE_CAPTION), ACCENT_TEXT, FONT
             run.font._element.set("spc", "150")
-        footer = source or f"Source: Analytics Agent, run {self.run_id}"
+        footer = source or f"Source: Reconclave, run {self.run_id}"
         add_text(slide, footer, MARGIN, FOOTER_TOP, CONTENT_W - Inches(0.8), Inches(0.3), size=SIZE_CAPTION,
                  color=MUTED)
         add_text(slide, f"{self.page:02d}", WIDTH - MARGIN - Inches(0.6), FOOTER_TOP, Inches(0.6), Inches(0.3),
@@ -694,7 +694,7 @@ def subheading(slide, text: str, left, top, width, colour: RGBColor = NAVY):
 
 
 def title_slide(deck: Deck, title: str, question: str, approved_by: str) -> None:
-    slide = deck.divider(title, question, eyebrow="Analytics Agent  ·  Findings report")
+    slide = deck.divider(title, question, eyebrow="Reconclave  ·  Findings report")
     x = MARGIN
     for tag in (f"{datetime.now():%d %B %Y}", f"Reviewed and approved by {approved_by}"):
         x += pill(slide, tag, x, Inches(5.7)) + Inches(0.15)
@@ -856,7 +856,7 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     results = run.results_by_id
     sources = ", ".join(sorted({r.evidence for r in f.numbers}))
     role, link = (getattr(run, "story", None) or {}).get(n, ("", ""))   # combined story mode only
-    slide = deck.content(f.headline, source=f"Source: Analytics Agent, run {state.run_id}. Every number traced by "
+    slide = deck.content(f.headline, source=f"Source: Reconclave, run {state.run_id}. Every number traced by "
                                             f"code to tool results {sources or 'n/a'}.",
                          eyebrow=f"Finding {deck.finding}" + (f"  ·  {role}" if role else ""))
     tables = finding_tables(f, results, state.context)
@@ -887,7 +887,7 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     # headers repeated, the Total row on the last part.
     for k, part in enumerate(continuations, start=2):
         more = deck.content(f"{no_period(f.headline)} (continued, {k} of {len(continuations) + 1})",
-                            source=f"Source: Analytics Agent, run {state.run_id}. Every number traced by code to "
+                            source=f"Source: Reconclave, run {state.run_id}. Every number traced by code to "
                                    f"tool results {sources or 'n/a'}.", eyebrow=f"Finding {deck.finding}")
         add_table(more, part, MARGIN, BODY_TOP - Inches(0.1), CONTENT_W, size=SIZE_CAPTION)
         if k == len(continuations) + 1 and part.note:
@@ -917,7 +917,7 @@ def split_slide(deck: Deck, state, n: int) -> None:
     word = "lost" if lead.kind == "losses" else "gained"
     title = (f"All of the {metric} {word} came from {top_seg}" if top_share == "100%"
              else f"{top_share} of the {metric} {word} came from {top_seg}")
-    slide = deck.content(title, source=f"Source: Analytics Agent, run {state.run_id}. Shares traced by code to "
+    slide = deck.content(title, source=f"Source: Reconclave, run {state.run_id}. Shares traced by code to "
                                        f"tool result {tables[0].sources[0]}.",
                          eyebrow=f"Finding {deck.finding}  ·  Where the change came from")
     ordered = sorted(tables, key=lambda t: t.kind != lead.kind)
