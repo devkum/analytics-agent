@@ -1,5 +1,6 @@
 """
 orchestrator.py: runs the pipeline stages in order. Plain Python, no AI.
+The diagram of the whole pipeline is in docs/ARCHITECTURE.md.
 
 The orchestrator is the "project manager": it doesn't do any analysis itself,
 it calls each stage in turn, keeps every stage's output in one RunState
