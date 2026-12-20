@@ -34,16 +34,20 @@ flowchart LR
 
 The hexagons are human checkpoints. Nothing changes the data or reaches a report without your approval.
 
-It is a **multi-agent workflow**: each stage has its own specialised Claude agent with its own prompt and output shape (semantic, quality, cleaning, analysis plan, analytics, charts, report, storyline). A plain Python orchestrator runs them in order and passes each one's checked output to the next. Most agents make one call; the analytics agent is a loop that picks tools until it can answer. Two helper agents assist at the checkpoints: one defines metrics from plain English, one answers questions (read-only).
+**A multi-agent workflow with 10 specialised Claude agents**
+- 8 pipeline agents: semantic layer, data quality, cleaning, analysis plan, analytics, charts, report and storyline
+- 2 helpers: one defines metrics from plain English, one answers questions read-only
 
-| Stage | What happens | Who does it |
-|---|---|---|
-| Profile and quality | Loads every CSV, profiles each column, runs fixed quality checks and gives a score | Code only |
-| Semantic layer | Proposes what each table means: keys, joins, metrics, dimensions. Code tests every join's match rate | Claude proposes, code checks, you approve |
-| Cleaning | One action per quality issue (exclude, flag, fill, cap, your own SQL) with a preview of rows affected. Raw tables never change | Claude recommends, you choose |
-| Analysis plan | Steps, metrics, and which statistical checks to run, picked by question type | Claude drafts, you edit |
-| Analysis | An agent loop that calls 19 analysis tools, drills into segments, and hands in findings with a confidence level | Claude picks tools, code calculates |
-| Report | Chart per finding, story order, wording with number placeholders that code fills in | Claude writes, code fills and checks, you sign off |
+A plain Python orchestrator runs them in order and passes each agent's checked output to the next, with your 4 checkpoints in between. Most agents make one call; the analytics agent loops through tools until it can answer.
+
+| Stage | What happens | Agent | Who decides |
+|---|---|---|---|
+| Profile and quality | Loads every CSV, profiles each column, runs fixed quality checks and gives a score | None (code only) | Code |
+| Semantic layer | Works out what each table means: keys, joins, metrics. Code tests every join's match rate | **Semantic agent** | You approve |
+| Cleaning | Explains each issue and recommends an action, then writes the cleaning SQL with a preview of rows affected. Raw tables never change | **Quality agent** + **Cleaning agent** | You choose per issue |
+| Analysis plan | Turns your question into steps and picks the statistical checks for that type of question | **Planner agent** | You edit |
+| Analysis | Calls the 19 tools in a loop, drills into segments, and hands in findings with a confidence level | **Analytics agent** (the loop) | Code checks every number |
+| Report | Picks a chart per finding, writes the words with number placeholders, orders several analyses into one story | **Chart**, **Report** and **Storyline agents** | You sign off |
 
 ## Features
 
