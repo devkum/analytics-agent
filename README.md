@@ -30,6 +30,7 @@ flowchart LR
     E --> F[Agent runs<br/>analysis tools]
     F --> G{{4. Sign off<br/>the report}}
     G --> H[Report, deck,<br/>dashboard, clean data]
+    G -. follow-up question .-> E
 ```
 
 The hexagons are human checkpoints. Nothing changes the data or reaches a report without your approval.
@@ -53,6 +54,11 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 
 ## Features
 
+### Keep digging: one question leads to the next
+- **Investigate further.** After every analysis, Claude suggests up to three follow-up questions. Click one, or type your own, and a new analysis starts from the same clean data.
+- **Nothing is lost.** Every analysis keeps its own findings, report and deck, and you can switch between them at any time.
+- **One report from many angles.** Combine any analyses into one report and deck, either in your order or as a storyline Claude proposes: the main finding first, then the follow-ups that explain it, and the weaker findings moved to "Also checked". You review the story before it's built.
+
 ### Numbers you can trust
 - **No invented numbers.** Claude writes `{n1}`-style placeholders; code fills them from tool results and rejects any number it cannot trace.
 - **Safe SQL.** Every query passes a SQL guard (one SELECT, real tables and columns only) and runs on a read-only connection.
@@ -73,13 +79,11 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 - Define or edit a metric in plain English; code checks it on a sample before you accept it.
 - An info icon beside every reviewer term, and a read-only "Ask Claude" box at each checkpoint.
 - Go back to any finished step from the sidebar; the app warns only if later steps would need rebuilding.
-- Follow-up questions add new analyses and never overwrite earlier ones.
 
 ### Outputs ready to share
 - **HTML report**, self-contained, with charts and the SQL behind each number.
 - **PowerPoint deck** with action titles, native editable charts and tables, and speaker notes.
 - **Offline dashboard** (one HTML file): KPIs, trends and filters, no AI needed to open it.
-- **Combined report** across several analyses, either in your order or as a story Claude proposes and you review.
 - **Clean data** as a ZIP of CSVs plus a cleaning log (every step, its SQL, and the rows it touched).
 
 ### Works on any domain
