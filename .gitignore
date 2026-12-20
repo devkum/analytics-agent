@@ -19,4 +19,6 @@ runs/
 
 # Editor and OS clutter
 .vscode/
+.idea/
 .DS_Store
+Thumbs.db

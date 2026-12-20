@@ -3,6 +3,7 @@ config.py: every setting for the project in one place.
 
 Think of this as the "assumptions" tab of a spreadsheet model: other files
 read their numbers from here, so changing a limit means editing one line.
+Why the limits are what they are: docs/DECISIONS.md (D14, D18, D27).
 """
 
 from pathlib import Path
