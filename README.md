@@ -74,6 +74,7 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
   - a row limit, added automatically
 
   A rejected query comes back with a plain reason. During analysis it goes back to Claude, which corrects it; a rejected cleaning step is shown to you with the reason. Behind the guard, the analysis runs on a read-only connection, so even a query that slipped through couldn't change the data.
+
 - **Typed hand-offs.** Each step passes a checked Pydantic object to the next, never loose text.
 - **Full run log.** Every tool call, result, error and cost is written to a JSON-lines log.
 - **"Not established" is an answer.** Each finding is Established, Likely or Not established, and the agent says when the data cannot answer the question.
