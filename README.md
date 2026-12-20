@@ -159,6 +159,8 @@ Outputs land in `runs/<run_id>/`: `report_1.html`, `report_1.pptx`, `dashboard.h
 | `data/`, `tests/` | Demo data generators; 211 tests that run with a fake Claude, at no cost |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md) and [design decisions](docs/DECISIONS.md) |
 
+Every folder has its own short README with a file-by-file guide.
+
 ## Design decisions
 
 All 46 are in [docs/DECISIONS.md](docs/DECISIONS.md), grouped by theme. The main ones:
