@@ -58,7 +58,7 @@ from schemas.context import DatasetContext
 from schemas.report import ReportDraft
 from tools.registry import TOOLS, run_tool
 
-st.set_page_config(page_title="Analytics Agent", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Reconclave", page_icon="📊", layout="wide")
 # A light touch of styling on top of the theme in .streamlit/config.toml. Only stable hooks
 # (data-testid attributes), so a Streamlit update can't break the page, at worst a style goes missing.
 #  - hide the "Press Ctrl+Enter to apply" hint (typed text is kept as soon as you click elsewhere)
@@ -281,7 +281,7 @@ def gate(stage: str, clicked: bool, changed: bool) -> str:
 
 def sidebar() -> None:
     with st.sidebar:
-        st.header("📊 Analytics Agent")
+        st.header("📊 Reconclave")
         st.caption("The AI explains and chooses. Code calculates and checks.")
         # Finished steps are clickable. Looking is free; changes warn only where they matter.
         # Drawn as a stepper: done (✓, click to open), the current step highlighted, later ones locked.
@@ -1520,7 +1520,7 @@ def stage_report() -> None:
 ss.reached = max(ss.get("reached", 0), list(STAGES).index(ss.stage))
 sidebar()
 _n = list(STAGES).index(ss.stage) + 1
-st.markdown(f"<div class='brand'><b>ANALYTICS AGENT</b><span>Step {_n} of {len(STAGES)}"
+st.markdown(f"<div class='brand'><b>RECONCLAVE</b><span>Step {_n} of {len(STAGES)}"
             + (f" · run {ss.state.run_id}" if "state" in ss else "") + "</span></div>"
             f"<div class='progress-line'><div style='width:{100 * _n / len(STAGES):.0f}%'></div></div>",
             unsafe_allow_html=True)
