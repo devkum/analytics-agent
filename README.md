@@ -1,4 +1,6 @@
-# Analytics Agent
+# Reconclave
+
+### Agents on the ground. Analyst in command.
 
 **Ask a business question about your data. Get an answer an analyst would sign.**
 
