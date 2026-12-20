@@ -41,7 +41,7 @@ def test_breakdown_by_city_contributions_add_up(tiny_db, tiny_context):
             period_a="2026-10", period_b="2026-11")
     by_city = {row["segment"]: row for row in r.rows}
     assert by_city["Pune"]["change"] == -200 and by_city["Delhi"]["change"] == 700
-    # Day 6: contribution in points of October's total (1000): Pune -200/1000 = -20 pts, Delhi +70 pts
+    # Contribution in points of October's total (1000): Pune -200/1000 = -20 pts, Delhi +70 pts
     assert by_city["Pune"]["contribution_pts"] == -20.0
     assert by_city["Delhi"]["contribution_pts"] == 70.0
     # ...and they add up to the total % change (+50%), with no "140% of the change" anywhere
@@ -51,7 +51,7 @@ def test_breakdown_by_city_contributions_add_up(tiny_db, tiny_context):
     assert s["pct_change_without_top"] == pytest.approx(-66.67)   # Pune alone: 300 -> 100
     assert r.rows[0]["segment"] == "Delhi"  # biggest change first
     assert all(row["small_sample"] for row in r.rows)  # tiny data is flagged
-    # Day 6: losses and gains split on their own, each out of 100%
+    # Losses and gains split on their own, each out of 100%
     assert by_city["Pune"]["share_of_losses_pct"] == 100.0 and by_city["Pune"]["share_of_gains_pct"] is None
     assert by_city["Delhi"]["share_of_gains_pct"] == 100.0
     assert s["gross_loss"] == 200 and s["gross_gain"] == 700 and s["top_loser"] == "Pune"
@@ -137,14 +137,14 @@ def test_no_rows_is_reported_not_guessed(tiny_db, tiny_context):
 def test_every_tool_is_registered_with_a_description():
     assert set(TOOLS) == {"describe_table", "run_sql", "compare_periods", "breakdown_by",
                           "decompose_metric", "trend", "distribution", "top_n",
-                          # Day 7: the statistical lens and product analytics
+                          # The statistical lens and product analytics
                           "check_change", "outlier_effect", "mix_vs_rate", "expected_range", "calendar_check",
                           "unusual_points", "pareto", "correlation", "active_users", "retention_cohort", "funnel"}
     assert all(len(t.description) > 30 for t in TOOLS.values())
 
 
 def test_filters_drill_into_one_segment(tiny_db, tiny_context):
-    """Day 6: the same tools on a slice of the data ('Pune only'), including a dimension from another table."""
+    """The same tools on a slice of the data ('Pune only'), including a dimension from another table."""
     r = run("compare_periods", tiny_context, tiny_db, metric="revenue", period_a="2026-10", period_b="2026-11",
             filters={"city": "Pune"})
     assert (r.summary["value_a"], r.summary["value_b"]) == (300, 100)

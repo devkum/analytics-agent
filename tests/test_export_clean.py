@@ -1,4 +1,4 @@
-"""Day 6: the clean data download, a ZIP of CSVs plus a cleaning log. Uses the demo data and FakeLLM."""
+"""The clean data download, a ZIP of CSVs plus a cleaning log. Uses the demo data and FakeLLM."""
 
 import csv
 import io

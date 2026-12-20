@@ -1,5 +1,5 @@
 """
-agents/viz_agent.py: Claude picks a chart for each finding (Day 4). One call, on Haiku.
+agents/viz_agent.py: Claude picks a chart for each finding. One call, on Haiku.
 
 Claude sees each finding and the tool results it cites (columns and a few
 rows), and replies with a ChartPlan: chart type, source result and axes per

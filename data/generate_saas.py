@@ -1,5 +1,5 @@
 """
-data/generate_saas.py: makes a fake (synthetic) SaaS subscription business (Day 6).
+data/generate_saas.py: makes a fake (synthetic) SaaS subscription business.
 
 Why a second demo? To show the tool is not built for one industry. Nothing in
 the app knows about orders or cities: the semantic layer, the quality checks

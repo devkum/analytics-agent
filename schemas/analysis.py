@@ -1,5 +1,5 @@
 """
-schemas/analysis.py: the agreed shapes for the analytics agent (Day 3).
+schemas/analysis.py: the agreed shapes for the analytics agent.
 
   AnalysisPlan    the 3-6 steps Claude intends to take for your question.
                   You review and edit it at checkpoint 3 before any tool runs,
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 Confidence = Literal["established", "likely", "not_established"]
 
-# Day 6: what kind of question it is decides how the answer is explained and charted.
+# What kind of question it is decides how the answer is explained and charted.
 #   driver      why did X change?        -> a bridge (waterfall) from old to new, the main driver, its cause
 #   comparison  how do A, B, C compare?  -> a ranking (sorted bars)
 #   trend       how has X moved?         -> a line with its turning point called out
@@ -36,7 +36,7 @@ QUESTION_TYPES = {
 }
 
 
-# Day 7: the statistical lens. Which checks the analysis runs, chosen at the plan step by question type,
+# The statistical lens. Which checks the analysis runs, chosen at the plan step by question type,
 # so statistics answer the question instead of fishing for something "significant".
 Check = Literal["is_it_real", "calendar", "mix_vs_rate", "outliers", "expected_range", "unusual_points",
                 "distribution", "concentration", "correlation", "cohorts", "active_users", "funnel"]
@@ -115,7 +115,7 @@ class AnalysisResult(BaseModel):
 
 
 class ProvenanceIssue(BaseModel):
-    """A number in a finding that code could not trace back to a tool result (or, Day 6, a writing problem)."""
+    """A number in a finding that code could not trace back to a tool result (or a writing problem)."""
 
     finding: int          # 1-based finding number
     value: float | str

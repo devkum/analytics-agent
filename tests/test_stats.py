@@ -1,5 +1,5 @@
 """
-Day 7: the statistics engine (core/stats.py), the 'unusual values' data check and the cap action.
+The statistics engine (core/stats.py), the 'unusual values' data check and the cap action.
 
 The expected numbers come from textbook values and Excel (T.DIST.2T, PERCENTILE.INC), so the
 maths is checked against something other than itself.

@@ -1,5 +1,5 @@
 """
-agents/story_agent.py: Claude proposes the storyline of a combined report (Day 6, story mode).
+agents/story_agent.py: Claude proposes the storyline of a combined report (story mode).
 
 One call (the sidebar model) reads every analysis in the run and returns a StoryPlan:
 the main question, one story or separate topics, the findings in reading order with a

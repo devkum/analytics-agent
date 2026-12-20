@@ -17,14 +17,14 @@ The page moves through stages, stored in st.session_state.stage:
   semantic  CHECKPOINT 1: review and edit the semantic layer, then approve
   cleaning  CHECKPOINT 2: review each cleaning step, edit its SQL, approve or reject
   done      clean tables built: before/after quality, revert steps, try the tools
-  ask       (Day 3) type a business question
+  ask       type a business question
   plan      CHECKPOINT 3: review and edit the analysis plan, then run the agent
-  findings  (Day 3) the answer, findings with traced numbers, and every tool call;
-            (Day 4) the KPI row and a chart under each finding
+  findings  the answer, findings with traced numbers, and every tool call;
+            the KPI row and a chart under each finding
   report    CHECKPOINT 4: keep or drop findings, pick charts, edit the report's words,
             then build and download the HTML report
 
-The sidebar has the Day 3 cost controls: which model runs the analysis, the
+The sidebar has the cost controls: which model runs the analysis, the
 budget cap for the run, and a live cost meter.
 """
 
@@ -59,7 +59,7 @@ from schemas.report import ReportDraft
 from tools.registry import TOOLS, run_tool
 
 st.set_page_config(page_title="Analytics Agent", page_icon="📊", layout="wide")
-# Day 6: a light touch of styling on top of the theme in .streamlit/config.toml. Only stable hooks
+# A light touch of styling on top of the theme in .streamlit/config.toml. Only stable hooks
 # (data-testid attributes), so a Streamlit update can't break the page, at worst a style goes missing.
 #  - hide the "Press Ctrl+Enter to apply" hint (typed text is kept as soon as you click elsewhere)
 #  - KPI numbers as cards, a quieter page title, the step list in the sidebar as a stepper
@@ -81,7 +81,7 @@ section[data-testid='stSidebar'] button[kind='tertiary'] {justify-content: flex-
 .step.locked {opacity: 0.45;}
 /* Step headers inside cards: no link icon on hover. */
 h5 [data-testid="stHeaderActionElements"] { display: none; }
-/* Buttons (Devansh's pick): the main action on a page is filled orange with dark text; every other
+/* Buttons: the main action on a page is filled orange with dark text; every other
    button has an orange outline and orange text, so all buttons share one colour. */
 [data-testid="stBaseButton-primary"] {background: #F08A24 !important; border-color: #F08A24 !important;
         color: #14213D !important; font-weight: 600;}
@@ -144,7 +144,7 @@ def show_check(check) -> None:
 
 def ask_claude_box(checkpoint: str, page_text: str) -> None:
     """
-    Day 5: a read-only "Ask Claude" box. Haiku answers from what is on this page and the
+    A read-only "Ask Claude" box. Haiku answers from what is on this page and the
     glossary; it can't change anything. Questions and answers stay on the page for this run.
     """
     history = ss.setdefault(f"qa_{checkpoint}", [])
@@ -250,7 +250,7 @@ def go_to(key: str) -> None:
 
 def gate(stage: str, clicked: bool, changed: bool) -> str:
     """
-    Day 5: the warning before a change that makes later steps stale.
+    The warning before a change that makes later steps stale.
     Returns "go" (do it), "skip" (nothing changed: just move on), or "" (waiting for your answer).
     Only warns when something was really built after this step AND you really changed this step.
     """
@@ -283,8 +283,8 @@ def sidebar() -> None:
     with st.sidebar:
         st.header("📊 Analytics Agent")
         st.caption("The AI explains and chooses. Code calculates and checks.")
-        # Day 5: finished steps are clickable. Looking is free; changes warn only where they matter.
-        # Day 6: drawn as a stepper: done (✓, click to open), the current step highlighted, later ones locked.
+        # Finished steps are clickable. Looking is free; changes warn only where they matter.
+        # Drawn as a stepper: done (✓, click to open), the current step highlighted, later ones locked.
         order = list(STAGES)
         for key, label in STAGES.items():
             if key == ss.stage:
@@ -429,7 +429,7 @@ def stage_semantic() -> None:
                        "unit": st.column_config.TextColumn(help=term("unit"))},
     )
 
-    metric_box = st.container()   # Day 5: "add or edit a metric in plain English" goes here (filled below)
+    metric_box = st.container()   # "add or edit a metric in plain English" goes here (filled below)
 
     st.subheader("Joins")
     st.caption("match_rate is measured by code: the share of rows whose key finds a partner.")
@@ -512,7 +512,7 @@ NEW_METRIC = "A new metric"
 
 def metric_helper(edited_context, v: int) -> None:
     """
-    Day 5: describe a metric in plain English; Claude (Haiku) proposes the definition,
+    Describe a metric in plain English; Claude (Haiku) proposes the definition,
     code checks it and computes a sample value, and you decide whether to add it.
     """
     with st.expander("Add or edit a metric in plain English", expanded="metric_check" in ss):
@@ -693,7 +693,7 @@ def claude_steps() -> list:
 
 def issue_actions_section(report, v: int) -> tuple[list, dict]:
     """
-    Day 5: an action you pick for every issue, including ones Claude left alone.
+    An action you pick for every issue, including ones Claude left alone.
     Returns your actions as checked cleaning steps, and your choices (to pre-fill later).
     """
     st.subheader("Your action for each issue")
@@ -712,7 +712,7 @@ def issue_actions_section(report, v: int) -> tuple[list, dict]:
             if n in covered:
                 left.caption(f"Claude's {covered[n]} below already proposes a fix. Leave this as is unless "
                              "you want something different.")
-            # Day 6: Claude's recommendation is pre-selected (unless its own cleaning step already covers
+            # Claude's recommendation is pre-selected (unless its own cleaning step already covers
             # the issue, or you chose something earlier). You decide.
             recommended = issue.recommended_action if issue.recommended_action in options else ""
             if recommended:
@@ -790,7 +790,7 @@ def stage_done() -> None:
     st.subheader("Clean tables")
     st.dataframe(pd.DataFrame([{"table": t, **info} for t, info in state.clean_summary.items()]),
                  hide_index=True, width="stretch")
-    # Day 6: take the clean tables anywhere (Excel, Sheets, BI tools), with the log of what was done to them.
+    # Take the clean tables anywhere (Excel, Sheets, BI tools), with the log of what was done to them.
     st.download_button("Download the clean data (ZIP of CSVs + cleaning log)", data=clean_data_zip(state),
                        file_name=f"clean_data_{state.run_id}.zip", mime="application/zip",
                        help="Every clean table as a CSV (dq_flag_ columns kept), plus cleaning_log.csv and "
@@ -922,7 +922,7 @@ def stage_plan() -> None:
     qtypes = list(QUESTION_TYPES)
     qtype = st.selectbox("Kind of question", qtypes, index=qtypes.index(plan.question_type), key=f"qtype_{v}",
                          format_func=lambda t: f"{t.title()}: {QUESTION_TYPES[t]}", help=term("question_type"))
-    # Day 7: the statistical lens. Claude picks the checks for this kind of question; you can change them.
+    # The statistical lens. Claude picks the checks for this kind of question; you can change them.
     checks = st.multiselect(
         "Statistical checks", list(CHECKS), default=[c for c in plan.checks if c in CHECKS], key=f"checks_{v}",
         format_func=lambda c: CHECKS[c].split(" (")[0], help=term("statistical_checks"),
@@ -1049,7 +1049,7 @@ def show_chart(spec, results, key: str) -> None:
     else:
         # theme=None: draw the chart exactly as our code styled it. Streamlit's own theme would
         # otherwise override the fonts, colours and spacing (the report never had that problem).
-        # Day 6: bar charts and bridges have a width that fits their number of bars; lines use the full width.
+        # Bar charts and bridges have a width that fits their number of bars; lines use the full width.
         fixed = fig.layout.width is not None
         st.plotly_chart(fig, width="content" if fixed else "stretch", key=key, theme=None,
                         config=plotly_config(spec.title, responsive=not fixed))
@@ -1088,7 +1088,7 @@ def stage_findings() -> None:
                 if f.next_check:
                     st.caption(f"To settle it: {tidy_numbers(f.next_check)}")
                 problems = {(i.finding, str(i.value)) for i in run.provenance}
-                # Day 5: the numbers as a small spreadsheet-style table (real HTML, so it copies
+                # The numbers as a small spreadsheet-style table (real HTML, so it copies
                 # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
                 tables = finding_tables(f, run.results_by_id, ss.state.context)
                 if tables:
@@ -1166,7 +1166,7 @@ def stage_findings() -> None:
 
 
 def show_continue(run) -> None:
-    """Day 5: when the agent ran out of tool calls, list what is unanswered and offer to continue."""
+    """When the agent ran out of tool calls, list what is unanswered and offer to continue."""
     if not run.can_continue:
         return
     with st.container(border=True):
@@ -1232,7 +1232,7 @@ def chart_options(n: int) -> dict:
 @st.dialog("Dashboard: explore the numbers", width="large")
 def dashboard_dialog() -> None:
     """
-    Day 6: the interactive dashboard opened next to the report, so you can check a
+    The interactive dashboard opened next to the report, so you can check a
     number while you read. It is the same offline file as the Download button:
     built by code from the clean tables, no AI, nothing new calculated.
     """
@@ -1260,7 +1260,7 @@ PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presen
 
 def analyses_panel() -> None:
     """
-    Day 6: every analysis in this run (the first one and each follow-up), each with its own
+    Every analysis in this run (the first one and each follow-up), each with its own
     report and deck, plus a combined report built from findings you pick across them.
     """
     state = ss.state
@@ -1317,7 +1317,7 @@ def analyses_panel() -> None:
 
 def story_builder(analyses: list) -> None:
     """
-    Day 6, story mode. Claude proposes the storyline (main question, order, roles, what to leave out);
+    Story mode. Claude proposes the storyline (main question, order, roles, what to leave out);
     you review and adjust it here; only then is the combined report built. Like the other checkpoints:
     the AI proposes, you decide.
     """

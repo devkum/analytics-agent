@@ -1,5 +1,5 @@
 """
-agents/report_agent.py: Claude writes the report's words, code fills in the numbers (Day 4).
+agents/report_agent.py: Claude writes the report's words, code fills in the numbers.
 
 The findings already exist and every number in them was checked against a
 tool result (core/provenance.py). The report adds a front page: a title, an
@@ -66,7 +66,7 @@ def number_catalogue(result: AnalysisResult, provenance: list[ProvenanceIssue], 
     return numbers
 
 
-# Day 6: after a word that already says the direction, the sign goes: "fell 6.4%", never "fell -6.4%".
+# After a word that already says the direction, the sign goes: "fell 6.4%", never "fell -6.4%".
 DIRECTION_WORD = re.compile(r"\b(fell|fall|falls|fallen|dropped|drop|drops|declined|decline|declines|decreased|shrank|"
                             r"lost|cut|cuts|cutting|reduced|reducing|lowered|lowering|rose|rise|rises|risen|grew|grow|"
                             r"grows|grown|increased|gained|climbed|slipped|added|adding|down|up)"
@@ -96,7 +96,7 @@ def check_text(text: str, numbers: list[ReportNumber]) -> list[str]:
     problems = [f"{{{key}}} is not in the numbers list." for key in PLACEHOLDER.findall(text) if key not in known]
     for written, _, _ in text_numbers(PLACEHOLDER.sub(" ", text)):
         problems.append(f"'{written}' was typed as digits instead of a placeholder, so it isn't traced to a result.")
-    return problems + style_problems(text)   # Day 6: the house style too
+    return problems + style_problems(text)   # and the house style
 
 
 def check_draft(draft: ReportDraft, numbers: list[ReportNumber]) -> list[str]:

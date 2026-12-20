@@ -1,5 +1,5 @@
 """
-agents/analytics_agent.py: the analytics agent (Day 3).
+agents/analytics_agent.py: the analytics agent.
 
 Two parts:
 
@@ -7,7 +7,7 @@ Two parts:
                   and proposes 3-6 steps. You review and edit them at
                   checkpoint 3 before any tool runs.
 
-  run_analysis()  the agent LOOP. Unlike the Day 2 agents (one call each), here
+  run_analysis()  the agent LOOP. Unlike the other agents (one call each), here
                   Claude decides what to do next, many times:
 
                     1. Send Claude the instructions, the semantic layer, the
@@ -25,7 +25,7 @@ Two parts:
                   run next; they can't type numbers in themselves.
 
 Limits that keep it safe and cheap (all in config.py):
-  step cap           (Day 5) about 2 tool calls per plan step and per analyst
+  step cap           about 2 tool calls per plan step and per analyst
                      instruction, plus 3 spare, never more than MAX_TOOL_CALLS (30).
                      When it is hit, Continue adds more calls to the same conversation.
   RUN_BUDGET_USD     budget cap: Claude is told to wrap up at 80%, stopped at 100%
@@ -176,7 +176,7 @@ class AgentRun:
     message: str = ""     # a plain-English note on how it ended
     turns: int = 0
     cost_usd: float = 0.0
-    cap: int = 0          # Day 5: this run's step cap (scales with the plan; Continue raises it)
+    cap: int = 0          # This run's step cap (scales with the plan; Continue raises it)
     messages: list = field(default_factory=list)   # the whole conversation, kept so Continue can resume it
     system: str = ""
 
@@ -223,7 +223,7 @@ def plan_as_text(plan: AnalysisPlan) -> str:
     """The approved plan as text for Claude, including anything the analyst added."""
     text = f"Question type: {plan.question_type}\n\n" + "\n".join(
         f"{n}. {s.step} (tool: {s.tool or 'your choice'})" for n, s in enumerate(plan.steps, start=1))
-    if plan.checks:   # Day 7: the statistical lens, chosen at the plan step and approved by the reviewer
+    if plan.checks:   # The statistical lens, chosen at the plan step and approved by the reviewer
         text += "\n\nStatistical checks to run (on the main change and the main driver only):\n" + "\n".join(
             f"- {c}: {CHECKS[c]}" for c in plan.checks)
     if plan.analyst_notes.strip():
@@ -432,7 +432,7 @@ def handle_submit(req, run: AgentRun, fix_rounds_left: int, log) -> dict:
         return {}
 
     issues = check_findings(result, run.results_by_id)
-    # Day 6: the house style (no "I", no "% of the change", no filler) is checked in the same round.
+    # The house style (no "I", no "% of the change", no filler) is checked in the same round.
     writing = [ProvenanceIssue(finding=n, value="", evidence="", problem=f"Writing: {p}", severity="warning")
                for n, p in finding_problems(result)]
     if (issues or writing) and fix_rounds_left > 0:

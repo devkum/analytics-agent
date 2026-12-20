@@ -7,7 +7,7 @@ result into the same rows with every number written the way the report writes
 it (-8.69M, 9,203, -6.3%), using one formatter (core/formatting.py).
 
   formatted_rows()  a tool result's rows, every number formatted, for the app's tables
-  finding_tables()  (Day 5) one or two small tables per finding, laid out like a
+  finding_tables()  one or two small tables per finding, laid out like a
                     spreadsheet summary, with a plain-English driver line
   table_html()      such a table as real HTML that pastes cleanly into Docs,
                     Sheets and PowerPoint
@@ -74,7 +74,7 @@ def formatted_rows(result: ToolResult, context: DatasetContext | None = None,
 
 
 # ---------------------------------------------------------------------------
-# Day 5: one readable table per finding, the way an analyst builds it in Sheets
+# One readable table per finding, the way an analyst builds it in Sheets
 #
 #   Metric             Oct     Nov     Change   %
 #   Revenue            87.7M   81.8M   -5.87M   -6.7%
@@ -103,7 +103,7 @@ class SummaryTable:
     driver: str = ""                    # the one-line takeaway, written by code
     note: str = ""                      # e.g. "Top 6 of 14 segments."
     sources: list[str] = field(default_factory=list)   # tool call ids it was built from
-    kind: str = ""                      # Day 6: "losses" / "gains" tables are drawn side by side
+    kind: str = ""                      # "losses" / "gains" tables are drawn side by side
 
 
 def humanize(name: str) -> str:
@@ -121,7 +121,7 @@ def count_noun(count_metric: str) -> str:
 
 
 def period_labels(a: str, b: str) -> tuple[str, str]:
-    """'2026-10', '2026-11' -> 'Oct 2026', 'Nov 2026' (Day 6: always with the year, as people write it)."""
+    """'2026-10', '2026-11' -> 'Oct 2026', 'Nov 2026' (always with the year, as people write it)."""
     return format_period(a), format_period(b)
 
 
@@ -176,7 +176,7 @@ def scope(result: ToolResult) -> str:
 
 def decompose_driver(result: ToolResult, context) -> str:
     """
-    Day 6, as % of the starting total, so the parts add up to the headline %:
+    As % of the starting total, so the parts add up to the headline %:
     'Revenue fell 6.7%: fewer orders cut it by 6.2% and a lower revenue per order cut it by 0.5%.'
     """
     s, rows = result.summary, result.rows
@@ -246,7 +246,7 @@ def plural(dim: str) -> str:
 
 def breakdown_driver(r: ToolResult, context) -> str:
     """
-    Day 6: the story of a breakdown, written by code, the way an analyst says it:
+    The story of a breakdown, written by code, the way an analyst says it:
       'Revenue fell 6.4% (-5.62M). Of the revenue lost, 95% came from Pune; growth
        in other cities made back 38% of the losses. Without Pune, revenue would
        have grown 4.2%.'
@@ -317,7 +317,7 @@ def other_label(n: int, dim: str) -> str:
 def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
     """
     Segment | Oct 2026 | Nov 2026 | Change | % change | Effect on total, biggest movers first.
-    Day 6: when segments are left out, an "Other (n cities)" row keeps the rows adding up to the Total.
+    When segments are left out, an "Other (n cities)" row keeps the rows adding up to the Total.
     """
     unit = metric_unit(r, context)
     a, b = period_labels(r.args["period_a"], r.args["period_b"])
@@ -356,7 +356,7 @@ def breakdown_table(cid: str, r: ToolResult, context) -> SummaryTable:
 
 def split_table(cid: str, r: ToolResult, context, side: str) -> SummaryTable | None:
     """
-    Day 6 (Devansh's rule): "Where the losses came from" or "Where the gains came from".
+    "Where the losses came from" or "Where the gains came from".
       City      Change    Share of losses
       Pune      -8.69M    95%
       Chennai   -292K     3%
@@ -529,7 +529,7 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
         keys = [c for c in r.columns if c not in ("small_sample",)][:6]
         header, title = [humanize(k) for k in keys], r.args.get("title") or humanize(r.tool)
     rows_in = r.rows
-    if r.tool == "trend":   # Day 6: a part-covered edge period (a 2-day week) would look like a collapse
+    if r.tool == "trend":   # A part-covered edge period (a 2-day week) would look like a collapse
         partial = set(r.summary.get("partial_periods_left_out", []))
         rows_in = [row for row in r.rows if row.get("period") not in partial]
     shown = rows_in[-LIST_ROWS:] if r.tool == "trend" else rows_in[:LIST_ROWS]
@@ -556,7 +556,7 @@ def list_table(cid: str, r: ToolResult, context) -> SummaryTable:
 
 
 def list_driver(r: ToolResult, context) -> str:
-    """Day 6: the one line under a trend or a ranking, written by code from the tool's own summary."""
+    """The one line under a trend or a ranking, written by code from the tool's own summary."""
     s = r.summary
     unit = metric_unit(r, context)
     if r.tool == "trend" and s.get("peak_period"):
@@ -597,12 +597,12 @@ def finding_tables(finding, results: dict[str, ToolResult], context=None) -> lis
     if breakdown:
         r = results[breakdown]
         tables.append(breakdown_table(breakdown, r, context))
-        # Day 6: the two questions everyone asks next, answered every time.
+        # The two questions everyone asks next, answered every time.
         for side in ("losses", "gains"):
             t = split_table(breakdown, r, context, side)
             if t:
                 tables.append(t)
-    # Day 7: a statistical check the finding cites gets its own small table ("Is the change real?").
+    # A statistical check the finding cites gets its own small table ("Is the change real?").
     from dashboard.stats_tables import stats_table
     for cid in ids:
         if len(tables) >= 4:
@@ -622,7 +622,7 @@ def table_html(t: SummaryTable) -> str:
     A real HTML table with the styles written inline, so it pastes cleanly, borders
     and alignment included, into Google Docs, Sheets, Word and PowerPoint.
 
-    Day 6 dark-mode fix: the text colour is no longer fixed to near-black. It is
+    Dark-mode fix: the text colour is no longer fixed to near-black. It is
     inherited from the page ("color:inherit"), so it is dark on a light page or
     document and light in the app's dark theme. Before, black text sat on Streamlit's
     dark background and the table looked empty. Muted text uses opacity instead of a
@@ -653,7 +653,7 @@ def table_html(t: SummaryTable) -> str:
 
 def tables_html(tables: list[SummaryTable]) -> str:
     """
-    Day 6: a finding's tables as HTML, with the "Where the losses came from" and
+    A finding's tables as HTML, with the "Where the losses came from" and
     "Where the gains came from" tables side by side, each under its own small title.
     """
     out, i = [], 0
