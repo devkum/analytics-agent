@@ -14,10 +14,12 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
     ▼                      ◆ CHECKPOINT 1: you review and edit
  3. Data quality ───────── code finds and counts issues; Claude explains them
     ▼
- 4. Cleaning ───────────── Claude proposes SQL per issue; code checks and measures it
-    ▼                      ◆ CHECKPOINT 2: you approve, edit or reject each step
- 5. Analysis plan ──────── Claude turns your question into 3-6 steps
-    ▼                      ◆ CHECKPOINT 3: you edit the plan, add your own instructions
+ 4. Cleaning ───────────── Claude proposes SQL and recommends an action per issue;
+    ▼                      code writes the action's SQL, checks it and previews the rows
+                           ◆ CHECKPOINT 2: you choose an action per issue, approve each step
+ 5. Analysis plan ──────── Claude turns your question into 3-6 steps and picks up to 3
+    ▼                      statistical checks for this kind of question
+                           ◆ CHECKPOINT 3: you edit the plan and checks, add instructions
  6. Analytics agent ────── THE LOOP: Claude picks a tool → code runs it read-only →
     ▼                      result (t1, t2...) goes back → ... → submit_findings;
     │                      code checks every number against the result it cites
@@ -26,23 +28,29 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
  8. Report ─────────────── Claude writes title, summary, recommendations with {n1}
     ▼                      placeholders; code fills the numbers and checks the words
                            ◆ CHECKPOINT 4: keep or drop findings, pick charts, edit words
- 9. report_N.html───────── code: Jinja2 template, charts inside, SQL appendix
+ 9. Outputs ────────────── code only: report_N.html (charts, SQL appendix), report_N.pptx
+                           (native charts), dashboard.html (filters), clean data ZIP
+
+ Follow-up questions start again at step 5 and keep every earlier analysis. Several
+ analyses can be combined into one report, in your order or in a storyline Claude
+ proposes and you approve.
 ```
 
 ## Where things live
 
 | Folder | What is in it | Talks to Claude? |
 |---|---|---|
-| `core/` | database access, SQL guard, quality checks, cleaning, provenance, the one Claude wrapper (`llm.py`), number formatting | only `llm.py` |
+| `core/` | database access, SQL guard, quality checks, cleaning and issue actions, statistics (`stats.py`), provenance, house style (`writing.py`), the one Claude wrapper (`llm.py`), number formatting | only `llm.py` |
 | `schemas/` | Pydantic models: the shape of everything passed between stages | no |
-| `tools/` | analysis tools the agent may call; they build SQL from the semantic layer | no |
+| `tools/` | the 19 analysis tools the agent may call: generic ones (compare, breakdown, decompose, trend), the statistical lens (`stats_tools.py`) and product analytics (funnel, retention, active users). They build SQL from the semantic layer | no |
 | `agents/` | one module per AI step: build the prompt, call Claude, check the reply | yes |
 | `prompts/` | the instructions each agent sends, as Markdown | (read by agents) |
-| `dashboard/` | charts (`ChartSpec` → Plotly), KPI cards, readable findings tables, the dashboard export | no |
-| `reports/` | the HTML report builder and its template, and the PowerPoint export | no |
+| `dashboard/` | charts (`ChartSpec` → Plotly), KPI cards, readable findings tables (incl. losses/gains and statistics tables), the dashboard export | no |
+| `reports/` | the HTML report builder and its template, the PowerPoint deck, and the combined report | no |
 | `orchestrator.py` | runs the stages in order, keeps every output in `RunState`, logs checkpoint decisions | no (calls agents) |
 | `app.py` | the Streamlit app: one screen per stage | no (calls the orchestrator) |
-| `run_day*.py` | the same pipeline from the terminal, auto-approving every checkpoint | no |
+| `run_demo.py` | the same pipeline from the terminal, auto-approving every checkpoint | no |
+| `data/` | generators for the e-commerce and SaaS demo datasets | no |
 
 ## How a run flows
 
@@ -53,7 +61,7 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
 3. At a checkpoint the app shows the proposal, you edit it, and the orchestrator logs
    what was proposed and what you approved (`checkpoint_approved`).
 4. Every Claude call, tool call, guard rejection and decision is one line in
-   `log.jsonl`. The app's run timeline and the report's appendix are read from it.
+   `log.jsonl`, with the cost of each Claude call. The app's run timeline is read from it.
 
 ## The safety layers, outside in
 
@@ -65,4 +73,7 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
 5. **Read-only database**: analysis connections cannot write at all.
 6. **Provenance**: every number in findings is matched to the tool result it cites;
    every number in the report is a placeholder filled by code.
-7. **Limits**: 10 tool calls per question and a per-run budget cap.
+7. **Statistics as a check, not a hunt**: tests and outlier rules change a finding's
+   confidence and wording; they become a finding only if they change the answer.
+8. **Limits**: a tool-call cap that scales with the plan (6 to 30, Continue adds more)
+   and a per-run budget cap ($1 by default).
