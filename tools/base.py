@@ -1,7 +1,7 @@
 """
 tools/base.py: shared plumbing for the analysis tools.
 
-A "tool" is a Python function the AI will be allowed to ask for:
+A "tool" is a Python function the AI is allowed to ask for:
 "compare revenue between October and November", "break that change down by
 city". The AI only picks the tool and its inputs; the tool writes the SQL
 from the approved semantic layer, runs it on a read-only connection, and

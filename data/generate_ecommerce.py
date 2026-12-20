@@ -2,7 +2,7 @@
 data/generate_ecommerce.py: makes a fake (synthetic) e-commerce dataset.
 
 Why fake data? Because we decide the "true answer" in advance. We plant a
-specific cause for a revenue drop in November, so later we can check whether
+specific cause for a revenue drop in November, so we can check whether
 the AI agent finds the real cause or just tells a plausible-sounding story.
 
 Run it from the project folder:
