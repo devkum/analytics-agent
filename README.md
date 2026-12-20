@@ -57,11 +57,23 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 ### Keep digging: one question leads to the next
 - **Investigate further.** After every analysis, Claude suggests up to three follow-up questions. Click one, or type your own, and a new analysis starts from the same clean data.
 - **Nothing is lost.** Every analysis keeps its own findings, report and deck, and you can switch between them at any time.
-- **One report from many angles.** Combine any analyses into one report and deck, either in your order or as a storyline Claude proposes: the main finding first, then the follow-ups that explain it, and the weaker findings moved to "Also checked". You review the story before it's built.
+- **One report from many angles.** Combine any analyses into one report and deck, in the layout that fits:
+  - **One story.** Claude reads every analysis, picks the findings that matter and orders them: the main answer first, then the follow-ups that explain it. Weaker findings move to "Also checked" with a reason.
+  - **Separate topics, in tabs.** When the analyses answer different questions, each one gets its own tab in the report behind an Overview, and its own section with a divider slide in the deck.
+  - **Your own order.** Skip Claude and pick the findings and their order yourself.
+
+  Claude suggests the layout and you can switch it. You review the storyline before anything is built.
 
 ### Numbers you can trust
 - **No invented numbers.** Claude writes `{n1}`-style placeholders; code fills them from tool results and rejects any number it cannot trace.
-- **Safe SQL.** Every query passes a SQL guard (one SELECT, real tables and columns only) and runs on a read-only connection.
+- **A SQL guard on every query.** Any SQL, whether Claude wrote it, a tool built it, or you edited it, is checked before it runs. The guard reads the query's structure rather than searching for words (so a column called "dropoff_city" isn't mistaken for DROP), and it allows:
+  - exactly one statement, and only one that reads (SELECT)
+  - nothing that writes or changes settings (no INSERT, DELETE, DROP, ALTER...)
+  - no reading files or system settings from inside a query
+  - only tables and columns that really exist
+  - a row limit, added automatically
+
+  A rejected query comes back with a plain reason. During analysis it goes back to Claude, which corrects it; a rejected cleaning step is shown to you with the reason. Behind the guard, the analysis runs on a read-only connection, so even a query that slipped through couldn't change the data.
 - **Typed hand-offs.** Each step passes a checked Pydantic object to the next, never loose text.
 - **Full run log.** Every tool call, result, error and cost is written to a JSON-lines log.
 - **"Not established" is an answer.** Each finding is Established, Likely or Not established, and the agent says when the data cannot answer the question.
@@ -76,14 +88,20 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 
 ### Human-led by design
 - Four checkpoints: semantic layer, cleaning, analysis plan, report.
-- Define or edit a metric in plain English; code checks it on a sample before you accept it.
+- **Define a metric in plain English.** Type something like "repeat purchase rate: customers with 2+ orders in the month". Claude reads the real columns and replies **feasible**, **feasible with caveats** (it says what's missing or assumed), or **not possible with this data** (it says why). For a feasible metric, code then checks the definition the same way as everything else: the SQL guard, a check that it can't be summed wrongly (distinct counts and ratios can't simply be added up), and one test run that shows a sample value so you can see whether it looks sane. Nothing is added until you click. Editing an existing metric works the same way.
 - An info icon beside every reviewer term, and a read-only "Ask Claude" box at each checkpoint.
 - Go back to any finished step from the sidebar; the app warns only if later steps would need rebuilding.
 
 ### Outputs ready to share
+**Designed to be presented, not just read.** The deck, report and dashboard share one clean, consulting-style look, with action titles that state the conclusion and charts sized to their content. They are ready to put in front of a manager as they are.
+
 - **HTML report**, self-contained, with charts and the SQL behind each number.
 - **PowerPoint deck** with action titles, native editable charts and tables, and speaker notes.
-- **Offline dashboard** (one HTML file): KPIs, trends and filters, no AI needed to open it.
+- **Offline dashboard**, as one HTML file that opens in any browser with no AI and no server. It is built like a multi-page Power BI report:
+  - an Overview tab with the headline KPIs and trends
+  - one tab per area of the data (e.g. Orders, Subscriptions, Usage), with KPI cards, trends, and "where the losses / gains came from" between two periods
+  - a Data quality tab showing the score before and after cleaning
+  - filters for the period and for each tab's dimensions (city, plan, channel...), with a one-line takeaway above every chart
 - **Clean data** as a ZIP of CSVs plus a cleaning log (every step, its SQL, and the rows it touched).
 
 ### Works on any domain
