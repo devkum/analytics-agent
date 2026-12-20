@@ -1,5 +1,5 @@
 """
-app.py: the web app (Streamlit). Start it with:
+app.py: the web app (Streamlit), one page per stage. Start it with:
 
     streamlit run app.py
 
