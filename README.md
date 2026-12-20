@@ -97,6 +97,7 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 
 ### Human-led by design
 - Four checkpoints: semantic layer, cleaning, analysis plan, report.
+- **Shape the analysis plan.** Edit, add or delete Claude's steps (pick a tool or leave it to Claude), change the statistical checks, and add your own hypotheses in plain English, such as "check whether the drop is linked to delivery partner DP03". The agent works through your instructions first and reports on each one. Not happy? Ask for a new plan with your feedback.
 - **Define a metric in plain English.** Type something like "repeat purchase rate: customers with 2+ orders in the month". Claude reads the real columns and replies **feasible**, **feasible with caveats** (it says what's missing or assumed), or **not possible with this data** (it says why). For a feasible metric, code then checks the definition the same way as everything else: the SQL guard, a check that it can't be summed wrongly (distinct counts and ratios can't simply be added up), and one test run that shows a sample value so you can see whether it looks sane. Nothing is added until you click. Editing an existing metric works the same way.
 - An info icon beside every reviewer term, and a read-only "Ask Claude" box at each checkpoint.
 - Go back to any finished step from the sidebar; the app warns only if later steps would need rebuilding.
@@ -123,6 +124,7 @@ It has also been run on the public Olist Brazilian e-commerce dataset (about 100
 - Haiku by default, Sonnet with one switch.
 - A budget cap per run ($1 by default, a nudge at 80%), and a cost meter by stage.
 - Prompt caching in the agent loop; tool results are trimmed before they reach Claude.
+- A tool-call limit per analysis that grows with the plan (6 to 30), with a Continue button if more is needed.
 
 ## Quick start
 
