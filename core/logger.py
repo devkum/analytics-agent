@@ -1,8 +1,8 @@
 """
 core/logger.py: the run log.
 
-Every important event in a run (a table loaded, a check run, later every AI
-call and tool call) is written as one line of JSON in runs/<run_id>/log.jsonl.
+Every important event in a run (a table loaded, a check run, every AI call
+and tool call) is written as one line of JSON in runs/<run_id>/log.jsonl.
 
 Why one JSON object per line ("JSON Lines")?
 - If the program crashes halfway, every line written so far is still readable.
