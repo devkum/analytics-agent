@@ -4,7 +4,7 @@
 
 Upload raw CSVs from any business, ask a question in plain English ("Why did revenue fall in November?"), and get back a checked dataset, a data quality report, findings in which every number is traced to the SQL that produced it, and a finished HTML report, PowerPoint deck and dashboard.
 
-Claude reads, plans and explains. Python and SQL do every calculation. You approve every step that matters.
+A team of specialised Claude agents reads, plans and explains. Python and SQL do every calculation. You approve every step that matters.
 
 ![The report, the deck and the dashboard](docs/screenshots/outputs.png)
 
@@ -33,6 +33,8 @@ flowchart LR
 ```
 
 The hexagons are human checkpoints. Nothing changes the data or reaches a report without your approval.
+
+It is a **multi-agent workflow**: each stage has its own specialised Claude agent with its own prompt and output shape (semantic, quality, cleaning, analysis plan, analytics, charts, report, storyline). A plain Python orchestrator runs them in order and passes each one's checked output to the next. Most agents make one call; the analytics agent is a loop that picks tools until it can answer. Two helper agents assist at the checkpoints: one defines metrics from plain English, one answers questions (read-only).
 
 | Stage | What happens | Who does it |
 |---|---|---|
