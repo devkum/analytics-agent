@@ -79,6 +79,14 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 - **Full run log.** Every tool call, result, error and cost is written to a JSON-lines log.
 - **"Not established" is an answer.** Each finding is Established, Likely or Not established, and the agent says when the data cannot answer the question.
 
+### Data quality and cleaning you control
+- **Every issue found and counted by code.** Empty cells, duplicates, broken links between tables, impossible dates, unusual values (two statistical rules must agree), with a quality score per table.
+- **Claude recommends, with the SQL ready.** For each issue, Claude explains what it means for the business, recommends an action, and drafts the cleaning step with its SQL already written. The recommendation comes pre-selected, and you can change it.
+- **Your choice per issue:** leave it, exclude the rows, keep them but add a flag column, fill a default value, cap extreme values at the 1st and 99th percentile, or write your own SQL.
+- **See the effect before you commit.** Each step shows the rows before and after and how many it changes, and the quality score is shown before and after cleaning. Every step, your own SQL included, passes the SQL guard.
+- **Nothing is destroyed.** Raw tables never change. Cleaning builds new clean tables, and any step can be reverted.
+- **Take it with you.** Download the clean tables as CSVs with a cleaning log listing every step, its SQL and the rows it changed.
+
 ### Analyst-grade thinking, built in
 - **Where the losses came from, where the gains came from.** Every "why did it change" breakdown splits fallers and risers, with shares that add up to 100% and a bridge (waterfall) chart with an "Other" row so it sums to the total.
 - **Drill-down.** The agent filters into the segment that moved and breaks it down again.
@@ -103,7 +111,6 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
   - one tab per area of the data (e.g. Orders, Subscriptions, Usage), with KPI cards, trends, and "where the losses / gains came from" between two periods
   - a Data quality tab showing the score before and after cleaning
   - filters for the period and for each tab's dimensions (city, plan, channel...), with a one-line takeaway above every chart
-- **Clean data** as a ZIP of CSVs plus a cleaning log (every step, its SQL, and the rows it touched).
 
 ### Works on any domain
 Nothing is hard-coded to one industry. Two demo datasets are included:
