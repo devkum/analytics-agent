@@ -131,7 +131,7 @@ Outputs land in `runs/<run_id>/`: `report_1.html`, `report_1.pptx`, `dashboard.h
 
 The reasoning behind each choice is recorded in [docs/DECISIONS.md](docs/DECISIONS.md), grouped by theme: trust and safety, the AI's role, analysis method, statistics, human review, outputs, and cost. A few of the main ones:
 
-- **No agent framework.** A plain Python loop is easier to read, test and debug than a framework.
+- **Agentic, without a framework.** The analysis is a real agent: Claude decides which tool to call next, reads the result, and keeps going until it can answer. That loop is written in plain Python instead of LangChain or LangGraph, so every step is easy to read, test and debug.
 - **The AI never does maths.** It picks tools and writes words; code calculates and fills in numbers.
 - **Raw data is never changed.** Cleaning writes new `clean_*` tables, so every step can be undone.
 - **Statistics serve the story.** A test that agrees with the finding raises confidence quietly; it does not become a slide.
