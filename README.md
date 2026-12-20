@@ -35,6 +35,7 @@ flowchart LR
 The hexagons are human checkpoints. Nothing changes the data or reaches a report without your approval.
 
 **A multi-agent workflow with 10 specialised Claude agents**
+
 - 8 pipeline agents: semantic layer, data quality, cleaning, analysis plan, analytics, charts, report and storyline
 - 2 helpers: one defines metrics from plain English, one answers questions read-only
 
