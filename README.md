@@ -1,120 +1,141 @@
 # Analytics Agent
 
-Upload raw CSVs from any business, ask a question in plain English, and get back
-a validated dataset, the SQL behind every number, a data quality report, and a
-management report. The AI explains and chooses; code calculates and checks.
+**Ask a business question about your data. Get an answer that an analyst would sign.**
 
-> Status: **Day 6 of the build: analysis that reads like an analyst wrote it.** Changes are
-> explained the way a manager asks ("Revenue fell 6.4%. Of the revenue lost, 95% came from
-> Pune; growth in other cities made back 38%. Without Pune, revenue would have grown 4.2%"),
-> with "where the losses came from" and "where the gains came from" tables, the agent can drill into a segment with filters, the writing is checked for
-> house style, charts are sized to their content, and the PowerPoint export is a clean
-> business deck. Also: an Open dashboard button on the report page, a clean-data download
-> with a cleaning log, Claude's recommended fix per quality issue, and a second demo dataset
-> (a SaaS subscription business).
->
-> Day 5: **review controls and exports.** Every quality issue gets
-> an action you pick, metrics can be defined in plain English, an Ask Claude box and info
-> icons help at each checkpoint, finished steps are clickable in the sidebar, and the
-> results export to PowerPoint and to an offline dashboard with filters.
->
-> Day 4: **the pipeline runs end to end.** Upload CSVs, review
-> the semantic layer and the cleaning, ask a question, approve the plan, and the
-> analytics agent hands in findings in which every number is traced to a tool result.
-> Claude then picks a chart per finding (code checks and draws it), drafts the report
-> with number placeholders that code fills in, and you sign it off at checkpoint 4
-> before downloading a self-contained HTML report.
+Upload raw CSVs from any business, ask a question in plain English ("Why did revenue fall in November?"), and get back a checked dataset, a data quality report, findings in which every number is traced to the SQL that produced it, and a finished HTML report, PowerPoint deck and dashboard.
 
-<!-- Screenshots: add docs/screenshots/*.png after your first live run (see the Day 4 guide). -->
+Claude reads, plans and explains. Python and SQL do every calculation. You approve every step that matters.
 
-## Human-led by design
+![The report, the deck and the dashboard](docs/screenshots/outputs.png)
 
-The agent reads the data and proposes; you decide. Nothing changes the data or reaches a report
-without your approval at one of the checkpoints (semantic layer, cleaning, analysis plan, report).
+---
+
+## What a finding looks like
+
+> **Revenue fell 6.4% in November. Of the revenue lost, 95% came from Pune.**
+> Growth in other cities made back 38% of the loss. Without Pune, revenue would have grown 4.2%.
+> About half of the overall drop is calendar (November has fewer days); per day, revenue fell 3.3%.
+> Pune's fall of 58.5% is clearly real, not noise. Confidence: **Established**.
+
+Every number above was calculated by code, checked against the tool result it cites, and written into the sentence by code, not by the AI.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Upload CSVs] --> B[Profile and<br/>quality checks]
+    B --> C{{1. Review the<br/>semantic layer}}
+    C --> D{{2. Approve the<br/>cleaning}}
+    D --> E{{3. Approve the<br/>analysis plan}}
+    E --> F[Agent runs<br/>analysis tools]
+    F --> G{{4. Sign off<br/>the report}}
+    G --> H[Report, deck,<br/>dashboard, clean data]
+```
+
+The hexagons are human checkpoints. Nothing changes the data or reaches a report without your approval.
+
+| Stage | What happens | Who does it |
+|---|---|---|
+| Profile and quality | Loads every CSV, profiles each column, runs fixed quality checks and gives a score | Code only |
+| Semantic layer | Proposes what each table means: keys, joins, metrics, dimensions. Code tests every join's match rate | Claude proposes, code checks, you approve |
+| Cleaning | One action per quality issue (exclude, flag, fill, cap, your own SQL) with a preview of rows affected. Raw tables never change | Claude recommends, you choose |
+| Analysis plan | Steps, metrics, and which statistical checks to run, picked by question type | Claude drafts, you edit |
+| Analysis | An agent loop that calls 19 analysis tools, drills into segments, and hands in findings with a confidence level | Claude picks tools, code calculates |
+| Report | Chart per finding, story order, wording with number placeholders that code fills in | Claude writes, code fills and checks, you sign off |
+
+## Features
+
+### Numbers you can trust
+- **No invented numbers.** Claude writes `{n1}`-style placeholders; code fills them from tool results and rejects any number it cannot trace.
+- **Safe SQL.** Every query passes a SQL guard (one SELECT, real tables and columns only) and runs on a read-only connection.
+- **Typed hand-offs.** Each step passes a checked Pydantic object to the next, never loose text.
+- **Full run log.** Every tool call, result, error and cost is written to a JSON-lines log.
+- **"Not established" is an answer.** Each finding is Established, Likely or Not established, and the agent says when the data cannot answer the question.
+
+### Analyst-grade thinking, built in
+- **Where the losses came from, where the gains came from.** Every "why did it change" breakdown splits fallers and risers, with shares that add up to 100% and a bridge (waterfall) chart with an "Other" row so it sums to the total.
+- **Drill-down.** The agent filters into the segment that moved and breaks it down again.
+- **Volume vs value, mix vs rate.** Splits a change into "fewer orders" vs "smaller orders", and "the mix shifted" vs "the rate changed".
+- **A statistical lens, used with restraint.** Significance tests (Welch t-test, two-proportion and Poisson rate tests), outliers (IQR and robust z must agree), expected range from history, calendar effects, unusual points, Pareto, correlation. Statistics change the confidence and wording of a finding; they only become a finding of their own if they change the answer.
+- **Product analytics tools.** Funnel, retention cohorts and active users by day, week or month (new vs returning).
+- **House style.** Plain words, so-what first, no "I", no jargon, numbers formatted one way everywhere (97.4M, -6.3%).
+
+### Human-led by design
+- Four checkpoints: semantic layer, cleaning, analysis plan, report.
+- Define or edit a metric in plain English; code checks it on a sample before you accept it.
+- An info icon beside every reviewer term, and a read-only "Ask Claude" box at each checkpoint.
+- Go back to any finished step from the sidebar; the app warns only if later steps would need rebuilding.
+- Follow-up questions add new analyses and never overwrite earlier ones.
+
+### Outputs ready to share
+- **HTML report**, self-contained, with charts and the SQL behind each number.
+- **PowerPoint deck** with action titles, native editable charts and tables, and speaker notes.
+- **Offline dashboard** (one HTML file): KPIs, trends and filters, no AI needed to open it.
+- **Combined report** across several analyses, either in your order or as a story Claude proposes and you review.
+- **Clean data** as a ZIP of CSVs plus a cleaning log (every step, its SQL, and the rows it touched).
+
+### Works on any domain
+Nothing is hard-coded to one industry. Two demo datasets are included:
+- **E-commerce**: orders, customers, products and deliveries, with a planted November revenue drop.
+- **SaaS**: accounts, MRR, usage and support tickets, with a planted MRR drop.
+
+It has also been run on the public Olist Brazilian e-commerce dataset (about 100k real orders).
+
+### Cost controls
+- Haiku by default, Sonnet with one switch.
+- A budget cap per run ($1 by default, a nudge at 80%), and a cost meter by stage.
+- Prompt caching in the agent loop; tool results are trimmed before they reach Claude.
 
 ## Quick start
 
 ```bash
-# 1. Create and switch on a virtual environment (a private set of libraries for this project)
+# 1. Create a virtual environment and install the libraries
 python -m venv .venv
-source .venv/bin/activate          # Mac
-# .venv\Scripts\activate           # Windows
-
-# 2. Install the libraries listed in requirements.txt
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-# 3. Make the demo data, then run the Day 1 pipeline
-python data/generate_ecommerce.py
-python run_day1.py
-
-# 4. Run the automated tests (free: they never call the real API)
-pytest
-
-# 5. Day 2: put your API key in .env (copy .env.example), check it, then start the app
+# 2. Add your Claude API key (copy .env.example to .env), then check it
 python check_setup.py
+
+# 3. Start the app
 streamlit run app.py
-# or run every Day 2 stage from the terminal, approving everything automatically:
-python run_day2.py
-# Day 3: the whole pipeline plus one question to the analytics agent
-python run_day3.py                  # cheap test run on Haiku; add --model sonnet for Sonnet
-# Day 4 to 6: everything, end to end: runs/<run_id>/report_1.html, report_1.pptx and dashboard.html
-python run_day4.py
-python run_day4.py --demo saas      # Day 6: the same pipeline on the SaaS demo
+
+# Or run the whole pipeline from the terminal, approving every checkpoint automatically
+python run_demo.py                          # e-commerce demo, Haiku
+python run_demo.py --demo saas              # SaaS demo
+python run_demo.py --question "Which plans lost the most MRR?" --model sonnet
+
+# Run the tests (free: they never call the real API)
+pytest
 ```
 
-## What is in the project so far
+Outputs land in `runs/<run_id>/`: `report_1.html`, `report_1.pptx`, `dashboard.html` and the run log.
 
-| Path | What it does |
+## Project structure
+
+| Folder | What lives there |
 |---|---|
-| `config.py` | Every setting in one place (paths, row limits, model names) |
-| `core/logger.py` | Writes a JSON-lines log of every event in a run |
-| `data/generate_ecommerce.py` | Makes fake e-commerce data with a planted November revenue drop |
-| `core/database.py` | Opens DuckDB safely: a read-only reader and a gated writer |
-| `core/ingestion.py` | Loads CSVs into DuckDB and profiles every column |
-| `core/sql_guard.py` | Checks any SQL before it runs: one SELECT only, real tables and columns only |
-| `core/dq_checks.py` | Fixed data quality checks and a quality score |
-| `schemas/` | Pydantic models: the agreed shape of the data passed between steps |
-| `run_day1.py` | Day 1 milestone: load, profile, and print a data quality report |
-| `core/llm.py` | The one place that calls Claude: structured output, one retry, cost logging |
-| `core/semantic_checks.py` | Code checks Claude's semantic layer and measures join match rates |
-| `core/cleaning.py` | Checks, applies and reverts cleaning steps; raw tables never change |
-| `agents/` | Small functions that call Claude once and return a checked Pydantic object |
-| `prompts/` | The instructions each agent sends to Claude, as plain Markdown |
-| `tools/` | Analysis tools (compare, breakdown, decompose, trend, ...) that build SQL from the semantic layer |
+| `app.py` | The Streamlit app, one screen per stage |
 | `orchestrator.py` | Runs the stages in order and records each checkpoint decision |
-| `app.py` | The Streamlit web app, one screen per stage, checkpoints 1 to 4 |
-| `run_day2.py` | Day 2 from the terminal, auto-approving each checkpoint |
-| `check_setup.py` | One tiny Claude call to confirm your API key works |
-| `agents/analytics_agent.py` | Day 3: the analysis plan and the agent loop (tools, limits, findings) |
-| `core/provenance.py` | Checks every number in the findings against the tool result it cites |
-| `schemas/analysis.py` | The plan, findings and confidence levels as Pydantic models |
-| `run_day3.py` | Day 3 from the terminal: pipeline, plan, agent, findings and cost |
-| `agents/viz_agent.py` | Day 4: Claude picks a chart per finding; code checks every pick |
-| `dashboard/` | Charts drawn by code from tool results, and the KPI cards |
-| `agents/report_agent.py` | Day 4: Claude writes the report's words with {n1} placeholders; code fills and checks them |
-| `reports/` | The HTML report builder and its Jinja2 template |
-| `core/formatting.py` | One way to write numbers everywhere (97.4M, -6.3%) |
-| `dashboard/tables.py` | Day 5: findings as small spreadsheet-style tables with a driver line |
-| `reports/slides.py` | Day 5: Export to PowerPoint, with native charts and tables |
-| `dashboard/export.py` | Day 5: the offline dashboard file (KPIs, trends, breakdowns, filters) |
-| `core/issue_actions.py` | Day 5: your action per quality issue (exclude, flag, fill, own SQL) |
-| `agents/metric_agent.py` | Day 5: define or edit a metric in plain English; code checks it |
-| `agents/helper_agent.py` | Day 5: the read-only Ask Claude box at each checkpoint |
-| `core/glossary.py` | Day 5: the one-line meanings behind the info icons |
-| `core/writing.py` | Day 6: the house style check (no "I", no "% of the change", no filler) |
-| `core/export_clean.py` | Day 6: the clean data as a ZIP of CSVs with a cleaning log |
-| `data/generate_saas.py` | Day 6: fake SaaS data (accounts, MRR, usage, tickets) with a planted MRR drop |
-| `run_day4.py` | The whole pipeline from the terminal, ending with report_1.html (`--demo saas` for the SaaS data) |
-| `tests/` | Automated checks that the code does what we claim |
-| `docs/ARCHITECTURE.md` | The pipeline diagram, where things live, and the safety layers |
-| `docs/DECISIONS.md` | Short records of each design decision and why |
+| `core/` | Code with no AI: loading, quality checks, SQL guard, cleaning, statistics, provenance checks |
+| `agents/` | Small functions that call Claude once (or in a loop, for analysis) and return a checked object |
+| `prompts/` | The instructions sent to Claude, as plain Markdown |
+| `tools/` | The 19 analysis tools; each builds its SQL from the semantic layer |
+| `schemas/` | Pydantic models: the agreed shape of everything passed between steps |
+| `dashboard/`, `reports/` | Charts, tables, the HTML report, the deck and the offline dashboard |
+| `data/` | Generators for the two demo datasets |
+| `tests/` | 211 automated tests, run with a fake Claude so they cost nothing |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) and [design decisions](docs/DECISIONS.md) |
 
-## Ground rules of the design
+## Design decisions
 
-1. No number is ever invented: every number comes from SQL or Python.
-2. The AI interprets and picks tools; it never does the maths.
-3. Any SQL the AI writes is checked by the SQL guard and runs on a read-only connection.
-4. Every step passes a typed object (Pydantic) to the next, never loose text.
-5. Every action is logged.
-6. Every run has a budget cap, and the cost of each stage is shown.
-7. Charts are drawn by code from tool results, and the report's numbers are filled in by code.
+The reasoning behind each choice is recorded in [docs/DECISIONS.md](docs/DECISIONS.md), grouped by theme: trust and safety, the AI's role, analysis method, statistics, human review, outputs, and cost. A few of the main ones:
+
+- **No agent framework.** A plain Python loop is easier to read, test and debug than a framework.
+- **The AI never does maths.** It picks tools and writes words; code calculates and fills in numbers.
+- **Raw data is never changed.** Cleaning writes new `clean_*` tables, so every step can be undone.
+- **Statistics serve the story.** A test that agrees with the finding raises confidence quietly; it does not become a slide.
+
+## Built with
+
+Python · Claude API (Haiku and Sonnet) · DuckDB · Streamlit · Pydantic · sqlglot · Plotly · Jinja2 · python-pptx
