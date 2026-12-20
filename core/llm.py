@@ -2,7 +2,7 @@
 core/llm.py: the ONE place that talks to Claude.
 
 Every AI step in the project (semantic layer, data quality explanations,
-cleaning SQL, later the analytics agent) calls Claude through ask() below, so
+cleaning SQL, the analytics agent, charts, the report) calls Claude through ask() below, so
 these things are written once instead of in every agent:
 
   1. Load the API key from the .env file, with a clear message if it's missing.
