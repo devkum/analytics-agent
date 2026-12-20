@@ -49,6 +49,7 @@ A plain Python orchestrator runs them in order and passes each agent's checked o
 | Analysis plan | Turns your question into steps and picks the statistical checks for that type of question | **Planner agent** | You edit |
 | Analysis | Calls the 19 tools in a loop, drills into segments, and hands in findings with a confidence level | **Analytics agent** (the loop) | Code checks every number |
 | Report | Picks a chart per finding, writes the words with number placeholders, orders several analyses into one story | **Chart**, **Report** and **Storyline agents** | You sign off |
+| *(on request, at the checkpoints)* | Turn a plain-English metric into a checked definition; answer questions about what's on screen | **Metric helper**, **Ask Claude** (read-only) | You accept or ignore |
 
 ## Features
 
