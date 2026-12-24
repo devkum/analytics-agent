@@ -1,15 +1,15 @@
 # Decisions
 
 One short entry per design decision: what was chosen, what else was considered,
-and why. Entries are grouped by theme; the numbers (D1 to D46) are the order the
+and why. Entries are grouped by theme; the numbers (D1 to D49) are the order the
 decisions were made, and code comments refer to them.
 
 ## Contents
 
 - [Foundations](#foundations): D1, D2, D3, D13, D9
-- [Trust: no invented numbers, no unsafe SQL](#trust-no-invented-numbers-no-unsafe-sql): D4, D5, D12, D15, D20
+- [Trust: no invented numbers, no unsafe SQL](#trust-no-invented-numbers-no-unsafe-sql): D4, D5, D12, D15, D47, D48, D20
 - [The semantic layer and the AI's role](#the-semantic-layer-and-the-ais-role): D10, D29
-- [Data quality and cleaning](#data-quality-and-cleaning): D6, D7, D8, D11, D28, D36
+- [Data quality and cleaning](#data-quality-and-cleaning): D6, D7, D49, D8, D11, D28, D36
 - [The analytics agent](#the-analytics-agent): D14, D27, D32
 - [How the analysis thinks](#how-the-analysis-thinks): D31, D38, D34, D23, D46
 - [Writing and tables people can read](#writing-and-tables-people-can-read): D33, D39, D40, D24
@@ -91,6 +91,29 @@ decisions were made, and code comments refer to them.
   Claude once; anything still wrong is shown to you, flagged, never hidden.
 - **Why:** "no number is invented" becomes something code enforces, not a hope.
 
+### D47. Calculated numbers name their inputs, and each kind of problem has its own fix chance
+- **Chose:** a number no tool returned may be listed with one simple calculation
+  (difference, % change, share, ratio, sum) and its inputs. Code finds each input in its
+  tool result, repeats the arithmetic and shows it under "Show sources" (107 - 193 = -86).
+  The answer and the data notes are checked like the findings. Claude gets one chance to
+  fix the format, one for the numbers and one for the writing. Counts must match exactly
+  or be a true rounding. The log keeps the rows of every tool result.
+- **Considered:** letting code search for any pair of numbers that gives the untraced one.
+- **Why:** in a real run a formatting slip used up the only fix chance, so 11 correct
+  numbers were shown as untraced. Searching for a match proves little, because among a
+  dozen numbers some pair gives almost any percentage by luck; it is used only as a hint.
+- **Limit:** the check proves where a number came from, not that the sentence describes it
+  correctly ("total MRR fell 26%" when 26% is one segment). That is what D48 is for.
+
+### D48. "Question this": Claude proposes a correction, code checks it, you decide
+- **Chose:** a button on every finding. Code runs the analysis's queries again and stops if
+  the data has changed. Claude then gets a fresh, short conversation with the finding, its
+  sources and their SQL, up to 5 new queries, and must answer correct, wrong or can't tell.
+  A correction must pass the same number check; you see before and after and accept or reject.
+- **Considered:** letting Claude apply its own corrections; reusing the analysis conversation.
+- **Why:** models tend to agree when challenged, so a silent fix could replace a right number
+  with a wrong one. A fresh conversation is cheaper and isn't anchored on defending its work.
+
 ### D20. The report's words use placeholders, not numbers
 - **Chose:** code builds a numbers list (traced finding numbers and KPI values, each
   with a key like n3). Claude writes "Revenue changed by {n3}"; code fills in the value
@@ -136,6 +159,15 @@ decisions were made, and code comments refer to them.
   before its order) are passed in as `DateOrderRule` objects.
 - **Why:** the app must work for any industry. The semantic layer (AI plus
   your review) proposes these rules instead of us hard-coding them.
+
+### D49. An id that repeats with a line number is not a duplicate
+- **Chose:** before reporting duplicate ids, code looks for a whole-number column that runs
+  1, 2, 3 within each id (at least 99% of ids, at least 10 repeated ones, never the same
+  number twice). If there is one, the row's key is the pair, and nothing is reported.
+- **Considered:** recognising names such as "sequential" or "line"; raising the 95% threshold.
+- **Why:** in the public Olist data, 2,961 orders paid in several parts were reported as
+  high-severity duplicates, and "exclude" would have deleted real payments. Values are safer
+  evidence than names, and genuine duplicate ids are still found.
 
 ### D8. A simple, explainable quality score
 - **Chose:** `100 x (1 - weighted bad cells / total cells)`, with weights

@@ -22,7 +22,10 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
                            ◆ CHECKPOINT 3: you edit the plan and checks, add instructions
  6. Analytics agent ────── THE LOOP: Claude picks a tool → code runs it read-only →
     ▼                      result (t1, t2...) goes back → ... → submit_findings;
-    │                      code checks every number against the result it cites
+    │                      code checks every number against the result it cites, and
+    │                      repeats every calculation Claude names
+    │                      ↺ "Question this": Claude checks one finding again; you accept
+    │                      or reject its correction
  7. Charts and KPIs ────── Claude picks a ChartSpec per finding; code checks and draws it.
     ▼                      KPI cards: code only
  8. Report ─────────────── Claude writes title, summary, recommendations with {n1}
@@ -71,9 +74,12 @@ is an open-ended agent loop. The AI explains and chooses; code calculates and ch
    measured, chart picks are checked against real results.
 4. **SQL guard**: any SQL is parsed; only one SELECT on real tables and columns runs.
 5. **Read-only database**: analysis connections cannot write at all.
-6. **Provenance**: every number in findings is matched to the tool result it cites;
-   every number in the report is a placeholder filled by code.
-7. **Statistics as a check, not a hunt**: tests and outlier rules change a finding's
+6. **Provenance**: every number in the findings, the answer and the data notes is
+   matched to the tool result it cites, or to a calculation that code repeats; every
+   number in the report is a placeholder filled by code.
+7. **Second look**: a questioned finding is checked again on fresh query results. A
+   correction with an untraced number can't be accepted, and nothing changes until you accept.
+8. **Statistics as a check, not a hunt**: tests and outlier rules change a finding's
    confidence and wording; they become a finding only if they change the answer.
-8. **Limits**: a tool-call cap that scales with the plan (6 to 30, Continue adds more)
+9. **Limits**: a tool-call cap that scales with the plan (6 to 30, Continue adds more)
    and a per-run budget cap ($1 by default).

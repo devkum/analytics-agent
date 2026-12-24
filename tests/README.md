@@ -1,6 +1,6 @@
 # tests/
 
-211 automated tests. They use a fake Claude (`fakes.py`) that replays scripted replies, so they never call the real API and cost nothing. Run them all with `pytest`.
+242 automated tests. They use a fake Claude (`fakes.py`) that replays scripted replies, so they never call the real API and cost nothing. Run them all with `pytest`.
 
 | File | What it holds |
 |---|---|
