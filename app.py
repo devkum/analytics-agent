@@ -13,7 +13,7 @@ plain rerun, so clicking around costs nothing.
 The page moves through stages, stored in st.session_state.stage:
 
   load      pick the demo data or upload CSVs
-  profile   see what's in the tables, then ask Claude for the semantic layer
+  profile   see what's in the tables (and preview the raw rows), then ask Claude for the semantic layer
   semantic  CHECKPOINT 1: review and edit the semantic layer, then approve
   cleaning  CHECKPOINT 2: review each cleaning step, edit its SQL, approve or reject
   done      clean tables built: before/after quality, revert steps, try the tools
@@ -23,6 +23,8 @@ The page moves through stages, stored in st.session_state.stage:
             the KPI row and a chart under each finding
   report    CHECKPOINT 4: keep or drop findings, pick charts, edit the report's words,
             then build and download the HTML report
+
+On the findings and report pages, "Question this" asks Claude to check one finding again.
 
 The sidebar has the cost controls: which model runs the analysis, the
 budget cap for the run, and a live cost meter.
@@ -37,10 +39,12 @@ from pydantic import ValidationError
 import config
 import orchestrator
 from core.export_clean import clean_data_zip
-from core import cleaning
+from core import cleaning, preview
 from core.issue_actions import action_sql, actions_for, build_step, label_for
 from core.formatting import format_value, tidy_numbers, unit_from_label
+from core.ingestion import is_date_type
 from core.naming import label
+from core.provenance import trace_all
 from agents.report_agent import check_draft, fill
 from agents.analytics_agent import analyst_items, estimate_continue_cost
 from agents.helper_agent import ask_about_page
@@ -365,7 +369,10 @@ def stage_profile() -> None:
     st.title("2. What's in the data")
     st.write("Code profiled every column. This profile, not your raw rows, is what Claude will read.")
     for p in ss.state.profiles:
-        with st.expander(f"{p.table_name}: {p.row_count:,} rows, {len(p.columns)} columns"):
+        row, side = st.columns([6, 1])
+        if side.button("Preview data", key=f"preview_{p.table_name}", width="stretch"):
+            preview_dialog(p)
+        with row.expander(f"{p.table_name}: {p.row_count:,} rows, {len(p.columns)} columns"):
             st.dataframe(pd.DataFrame([{
                 "column": c.name, "type": c.data_type, "empty %": c.null_pct, "distinct": c.distinct_count,
                 "min": str(c.min_value or ""), "max": str(c.max_value or ""),
@@ -378,6 +385,50 @@ def stage_profile() -> None:
     decision = gate("profile", st.button(label, type="primary"), changed=True)
     if decision == "go":
         ask_for_semantics()
+
+
+@st.dialog("Preview data", width="large")
+def preview_dialog(profile) -> None:
+    """The raw rows of one file in a pop-up, with filters that search the whole file. No AI."""
+    table = profile.table_name
+    st.markdown(f"**{table}** · {profile.row_count:,} rows")
+    st.caption("Your file as it was loaded, before any cleaning. Nothing here is sent to Claude.")
+    by_name = {c.name: c for c in profile.columns}
+    chosen = st.multiselect("Filter by column", list(by_name), key=f"pv_cols_{table}",
+                            placeholder="Pick one or more columns to filter")
+    filters = [preview_filter(table, by_name[name]) for name in chosen]
+    rows, matching = preview.preview_rows(table, filters, ss.state.db_path)
+    if filters:
+        st.caption(f"{matching:,} of {profile.row_count:,} rows match. Showing "
+                   + ("all of them." if matching <= len(rows) else f"the first {len(rows)}."))
+    else:
+        st.caption(f"Showing the first {len(rows):,} rows. Filters search the whole file.")
+    if rows.empty:
+        st.info("No rows match these filters.")
+    else:
+        st.dataframe(rows, hide_index=True, width="stretch", height=430)
+
+
+def preview_filter(table: str, col) -> preview.ColumnFilter:
+    """The filter inputs for one column. The kind depends on the column (core/preview.py)."""
+    kind, key = preview.filter_kind(col), f"pv_{table}_{col.name}"
+    f = preview.ColumnFilter(column=col.name, kind=kind)
+    if kind == "values":
+        f.values = st.multiselect(col.name, preview.tick_list(table, col.name, ss.state.db_path), key=key,
+                                  placeholder="All values")
+    elif kind == "contains":
+        f.text = st.text_input(f"{col.name} contains", key=key)
+    else:
+        a, b = st.columns(2)
+        if is_date_type(col.data_type):
+            as_date = lambda v: pd.Timestamp(v).date() if v else None
+            limits = dict(min_value=as_date(col.min_value), max_value=as_date(col.max_value))
+            f.low = a.date_input(f"{col.name} from", value=None, key=f"{key}_low", **limits)
+            f.high = b.date_input(f"{col.name} to", value=None, key=f"{key}_high", **limits)
+        else:
+            f.low = a.number_input(f"{col.name} from", value=None, key=f"{key}_low", placeholder=f"lowest: {col.min_value}")
+            f.high = b.number_input(f"{col.name} to", value=None, key=f"{key}_high", placeholder=f"highest: {col.max_value}")
+    return f
 
 
 def ask_for_semantics(feedback: str = "") -> None:
@@ -1057,9 +1108,175 @@ def show_chart(spec, results, key: str) -> None:
                "downloads it as a PNG.")
 
 
+def sources_table(numbers, issues) -> None:
+    """Every listed number, how code obtained it (the arithmetic, where there is any) and its source."""
+    problems = {str(i.value) for i in issues}
+    traces = trace_all(numbers, ss.state.analysis.results_by_id)
+    st.dataframe(pd.DataFrame([{
+        "number": format_value(r.value, unit_from_label(r.label)), "what": r.label,
+        "how it was obtained": t.how or t.problem, "from tool call": ", ".join(r.sources),
+        "traced": "no" if str(r.value) in problems else "yes",
+    } for r, t in zip(numbers, traces)]), hide_index=True, width="stretch")
+
+
+def show_issues(issues) -> None:
+    """Problems code found, for the reviewer: errors one by one, untraced numbers together in one line."""
+    untraced = [i for i in issues if i.severity == "warning" and i.value != ""]
+    for i in issues:
+        if i not in untraced:
+            (st.error if i.severity == "error" else st.warning)(i.problem)
+    if untraced:
+        listed = {}
+        for i in untraced:   # the same number in two data notes is one thing to check
+            hint = i.problem.partition(" It may be ")[2].rstrip(".")
+            listed.setdefault(str(i.value), f"**{i.value}**" + (f" (may be {hint})" if hint else ""))
+        st.warning("Claude did not say where these numbers come from, so check them before you use them: "
+                   + ", ".join(listed.values()) + ".")
+
+
+VERDICT_TEXT = {"correct": "The finding is correct.", "wrong": "The finding needs a correction.",
+                "cannot_tell": "The data can't settle this."}
+
+
+def finding_card(f) -> str:
+    """One version of a finding as text, for the before and after columns."""
+    return f"**{f.headline}**  \n_{CONFIDENCE[f.confidence]}_\n\n{tidy_numbers(f.detail)}"
+
+
+def show_review(review) -> None:
+    """One questioned finding: your question, the verdict, and what is left to decide."""
+    st.markdown(f"**You asked:** {review.question}")
+    if review.result is not None:
+        text = f"**{VERDICT_TEXT[review.verdict]}** {tidy_numbers(review.result.explanation)}"
+        {"correct": st.success, "wrong": st.warning, "cannot_tell": st.info}[review.verdict](text)
+        show_issues(review.issues)
+    if review.message:
+        st.error(review.message)
+    done = ([f"code ran {len(review.reran)} source quer{'y' if len(review.reran) == 1 else 'ies'} again"]
+            if review.reran else []) + [f"Claude ran {len(review.tool_calls)} new", f"cost ${review.cost_usd:.4f}"]
+    st.caption("Checked: " + ", ".join(done) + ".")
+    if review.tool_calls or (review.result and review.result.numbers):
+        with st.expander("Show the check"):
+            if review.result and review.result.numbers:
+                results = {**ss.state.analysis.results_by_id, **{c.call_id: c.result for c in review.tool_calls}}
+                st.dataframe(pd.DataFrame([{
+                    "number": format_value(r.value, unit_from_label(r.label)), "what": r.label,
+                    "how it was obtained": t.how or t.problem, "from tool call": ", ".join(r.sources),
+                } for r, t in zip(review.result.numbers, trace_all(review.result.numbers, results))]),
+                    hide_index=True, width="stretch")
+            for call in review.tool_calls:
+                st.markdown(f"{call.call_id}: {call.name}" + ("  (failed)" if call.result.error else ""))
+                if call.result.rows:
+                    st.dataframe(pd.DataFrame(formatted_rows(call.result, ss.state.context)), hide_index=True,
+                                 width="stretch")
+                for sql in call.result.sql:
+                    st.code(sql, language="sql")
+    if review.after is not None:
+        left, right = st.columns(2)
+        left.caption("Before")
+        left.markdown(finding_card(review.before))
+        right.caption({"accepted": "After (you accepted this)", "rejected": "Proposed (you rejected this)"}.get(
+            review.status, "Proposed"))
+        right.markdown(finding_card(review.after))
+        if review.result.corrected_answer and review.status == "proposed":
+            st.markdown(f"**The answer would change to:** {review.result.corrected_answer}")
+        if review.result.corrected_caveats and review.status == "proposed":
+            st.markdown("**The data notes would change to:**\n" + "\n".join(f"- {c}" for c in review.result.corrected_caveats))
+    if review.status == "superseded":
+        st.caption("This proposal was overtaken by a later change to the findings. Question the finding again if you still need it.")
+
+
+def decide_correction(review) -> None:
+    """Accept or reject. Accepting updates the findings and, if there is a report draft, writes its words again."""
+    has_draft = ss.state.report_draft is not None
+    if has_draft:
+        st.caption("If you accept, Claude writes the report's words again from the corrected findings (one short call), "
+                   "so edits you made to them are lost. A report you already built has to be built again.")
+    yes, no, _ = st.columns([1, 1, 2])
+    if yes.button("Accept the correction", type="primary", key=f"rv_yes_{review.number}"):
+        # Keep the findings you had ticked for the report, including ticks not saved yet.
+        keep = [n for n in range(1, len(ss.state.analysis.result.findings) + 1)
+                if ss.get(f"keep_{n}_{ss.version}", n in ss.state.report_keep)] or None
+        try:
+            had_draft = orchestrator.accept_correction(ss.state, review)
+        except ValueError as e:
+            st.error(str(e))
+            return
+        ss.report_ready, ss.story_plan = None, None
+        ss.flash = f"Finding {review.finding} was corrected."
+        if had_draft:
+            try:
+                with st.spinner("Writing the report's words again from the corrected findings..."):
+                    orchestrator.draft_report(ss.state, get_llm(), keep,
+                                              f"Finding {review.finding} was corrected. Use its new version.")
+                ss.proposed_report = ss.state.report_draft.model_copy(deep=True)
+                ss.flash += " The report's words were written again: review them, then build the report."
+            except LLMError as e:
+                ss.flash += f" The report's words could not be written again ({e}). Draft the report again from here."
+                ss.stage = "findings"
+        ss.version += 1
+        st.rerun()
+    if no.button("Keep the original", key=f"rv_no_{review.number}"):
+        orchestrator.reject_correction(ss.state, review)
+        st.rerun()
+
+
+def question_box(n: int, f) -> None:
+    """
+    "Question this" under a finding: ask Claude to check it again. Code re-runs the sources, Claude
+    investigates, code checks the reply, and you decide. Used on the findings and the report page.
+    """
+    run = ss.state.analysis
+    here = (ss.state.analysis_number, n)
+    for review in [r for r in run.reviews if r.finding == n and f in (r.before, r.after)]:
+        open_now = review.status in ("proposed", "blocked") or review is run.reviews[-1]
+        with st.expander(f"Your question: {review.question}", expanded=open_now):
+            show_review(review)
+            if review.status == "proposed":
+                decide_correction(review)
+    if ss.get("questioning") != here:
+        if st.button("Question this", key=f"question_{n}", help="Something looks off? Claude checks this finding again. "
+                     "Nothing changes unless you accept a correction."):
+            ss.questioning = here
+            st.rerun()
+        return
+    asked = st.text_area("What looks wrong, or what do you want explained?", key=f"question_text_{here}", height=80,
+                         placeholder="e.g. The source shows 193. Why does this say 86?")
+    st.caption(f"Code runs this finding's queries again. Then Claude investigates with up to {config.REVIEW_MAX_QUERIES} "
+               f"new queries on {ss.model_label.split(' (')[0]}, and code checks its numbers. Nothing changes unless you "
+               "accept a correction.")
+    ask, close, _ = st.columns([1, 1, 3])
+    if close.button("Close", key=f"question_close_{n}"):
+        ss.questioning = None
+        st.rerun()
+    if ask.button("Check this finding", type="primary", key=f"question_ask_{n}"):
+        if not asked.strip():
+            st.warning("Type your question first.")
+            return
+        with st.status("Checking the finding...", expanded=True) as status:
+            def progress(kind, info):
+                if kind == "rerun":
+                    st.write(f"Code ran {len(info['calls'])} source quer{'y' if len(info['calls']) == 1 else 'ies'} again: "
+                             + ("the numbers have changed" if info["changed"] else "same numbers"))
+                if kind == "tool":
+                    line = f"{info['call_id']}: {info['name']}({json.dumps(info['args'])})"
+                    st.write(("✗ " + line + f" → {info['error']}") if info["error"] else ("✓ " + line))
+            orchestrator.question_finding(ss.state, get_llm(), n, asked.strip(), analysis_model(), on_event=progress)
+            status.update(label="Finished", state="complete")
+        ss.questioning = None
+        st.rerun()
+
+
+def show_flash() -> None:
+    """A one-time message carried over a page refresh."""
+    if ss.get("flash"):
+        st.success(ss.pop("flash"))
+
+
 def stage_findings() -> None:
     run = ss.state.analysis
     st.title("8. Findings")
+    show_flash()
     st.caption(f"Question: {run.question}")
     if run.plan.analyst_notes:
         st.caption("Your instructions to the agent:  \n" + run.plan.analyst_notes.replace("\n", "  \n"))
@@ -1087,7 +1304,6 @@ def stage_findings() -> None:
                 st.write(tidy_numbers(f.detail))
                 if f.next_check:
                     st.caption(f"To settle it: {tidy_numbers(f.next_check)}")
-                problems = {(i.finding, str(i.value)) for i in run.provenance}
                 # The numbers as a small spreadsheet-style table (real HTML, so it copies
                 # cleanly into Docs, Sheets or slides); the audit trail moves into "Show sources".
                 tables = finding_tables(f, run.results_by_id, ss.state.context)
@@ -1095,22 +1311,21 @@ def stage_findings() -> None:
                     st.markdown(tables_html(tables), unsafe_allow_html=True)
                 if f.numbers:
                     with st.expander("Show sources"):
-                        st.dataframe(pd.DataFrame([{
-                            "number": format_value(r.value, unit_from_label(r.label)), "what": r.label,
-                            "from tool call": r.evidence,
-                            "traced": "no" if (n, str(r.value)) in problems else "yes",
-                        } for r in f.numbers]), hide_index=True, width="stretch")
+                        sources_table(f.numbers, [i for i in run.provenance if i.finding == n])
                         if tables:
                             st.caption("The table above was built by code from tool call(s) "
                                        + ", ".join(sorted({c for t in tables for c in t.sources})) + ".")
-                for i in run.provenance:
-                    if i.finding == n:
-                        (st.error if i.severity == "error" else st.warning)(i.problem)
+                show_issues([i for i in run.provenance if i.finding == n])
                 if n in ss.state.charts:
                     show_chart(ss.state.charts[n], run.results_by_id, key=f"chart_{n}")
-        writing = [i for i in run.provenance if i.finding == 0]
-        for i in writing:
-            st.warning(i.problem)
+                question_box(n, f)
+        general = [i for i in run.provenance if i.finding == 0]   # about the answer or the data notes
+        if general:
+            st.caption("About the answer and the data notes:")
+            show_issues(general)
+        if run.result.other_numbers:
+            with st.expander("Show sources for the answer and the data notes"):
+                sources_table(run.result.other_numbers, general)
         for title, items in [("Data notes", run.result.caveats), ("What the data can't tell us", run.result.not_established),
                              ("Worth investigating next", run.result.next_questions)]:
             if items:
@@ -1423,6 +1638,7 @@ def stage_report() -> None:
     state, v = ss.state, ss.version
     run = state.analysis
     st.title("9. Checkpoint 4: review the report")
+    show_flash()
     st.write("You are accountable for what goes to management. Drop any finding you don't stand behind, pick "
              "the chart for each one, and edit the words. Numbers are written as placeholders like {n3}: code "
              "fills them in from the traced numbers list, so the report can't contain a number nobody computed.")
@@ -1440,6 +1656,7 @@ def stage_report() -> None:
             charts[n] = options[choice]
             if charts[n] is not None:
                 show_chart(charts[n], run.results_by_id, key=f"rchart_{n}_{v}")
+            question_box(n, f)
 
     st.subheader("The words", help=term("placeholder"))
     draft = state.report_draft

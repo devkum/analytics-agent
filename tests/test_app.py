@@ -306,3 +306,53 @@ def test_saas_demo_loads(app, tmp_path, monkeypatch):
     click(app, "Use the demo SaaS data")
     assert [p.table_name for p in app.session_state["state"].profiles] == [
         "accounts", "product_usage", "subscriptions", "support_tickets"]
+
+
+def test_preview_data_popup(app):
+    """The button beside each file opens its raw rows; a filter searches the whole file."""
+    at = app
+    click(at, "Use the demo e-commerce data")
+    assert len([b for b in at.button if b.label == "Preview data"]) == len(at.session_state["state"].profiles)
+    at.button(key="preview_orders").click()
+    at.run()
+    assert not at.exception and any("Showing the first 100 rows" in c.value for c in at.caption)
+    rows = lambda: next(d.value for d in at.dataframe if "order_id" in d.value.columns and len(d.value) <= 100)
+    assert len(rows()) == 100
+
+
+def test_question_a_finding_then_accept_the_correction(app):
+    """Question a finding on the report page, accept the fix: the finding and the report's words change."""
+    at = app
+    for label in ["Use the demo e-commerce data", "Ask Claude to propose the semantic layer", "Approve and continue",
+                  "Apply the approved steps", "Continue: ask a question", "Propose an analysis plan",
+                  "Approve plan and run the analysis"]:
+        click(at, label)
+    state, llm = at.session_state["state"], at.session_state["test_llm"]
+    ref = state.analysis.result.findings[0].numbers[0].model_dump()
+
+    # On the findings page: a question that turns out to have an answer, not a correction.
+    llm.turns.append([tool("submit_review", {"verdict": "correct", "explanation": "The change is as the source shows."})])
+    click(at, "Question this")
+    next(t for t in at.text_area if t.label.startswith("What looks wrong")).input("Is this right?")
+    click(at, "Check this finding")
+    assert any("The finding is correct." in s.value for s in at.success)
+    assert not any(b.label == "Accept the correction" for b in at.button)
+
+    # On the report page: a correction, accepted. The report's words are written again.
+    click(at, "Continue: draft the report")
+    llm.turns.append([tool("submit_review", {
+        "verdict": "wrong", "explanation": "The headline did not say the change was a fall.",
+        "corrected_finding": {"headline": "Revenue fell in November.", "detail": "", "numbers": [ref],
+                              "confidence": "likely"}})])
+    llm.answers.append({**REPORT, "title": "The corrected title"})
+    click(at, "Question this")
+    next(t for t in at.text_area if t.label.startswith("What looks wrong")).input("Why not say it fell?")
+    click(at, "Check this finding")
+    assert any("Why not say it fell?" in e.label for e in at.expander)
+    click(at, "Accept the correction")
+    state = at.session_state["state"]
+    assert state.analysis.result.findings[0].headline == "Revenue fell in November."
+    assert "Checkpoint 4" in at.title[0].value and state.report_draft.title == "The corrected title"
+    assert any("Finding 1 was corrected" in s.value for s in at.success)
+    click(at, "Approve and build the report")
+    assert "Revenue fell in November." in state.report_path.read_text(encoding="utf-8")
