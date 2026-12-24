@@ -46,6 +46,11 @@ CLEAN_TABLE_PREFIX = "clean_"
 # How many example values to show for each column in a profile.
 PROFILE_SAMPLE_VALUES = 5
 
+# The "Preview data" pop-up: rows shown at once (filters still search the whole file), and
+# the most distinct values a column may have to get a tick list instead of a search box.
+PREVIEW_ROWS = 100
+PREVIEW_MAX_TICKS = 50
+
 # ---------------------------------------------------------------------------
 # AI models
 # ---------------------------------------------------------------------------
@@ -112,6 +117,9 @@ TOOL_CALLS_SPARE = 3
 MIN_TOOL_CALLS = 6
 MAX_TOOL_CALLS = 30
 CONTINUE_TOOL_CALLS = 6
+
+# "Question this" on a finding: the most new queries Claude may run to check it.
+REVIEW_MAX_QUERIES = 5
 
 # How hard Claude thinks in the agent loop: "low", "medium" or "high".
 # Thinking tokens are billed as output, so higher effort costs more.
