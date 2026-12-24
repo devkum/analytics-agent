@@ -103,10 +103,11 @@
     <details class="sources">
       <summary>Show sources</summary>
       <table class="data">
-        <tr><th class="num">Number</th><th>What it is</th><th>Source</th></tr>
+        <tr><th class="num">Number</th><th>What it is</th><th>How it was obtained</th><th>Source</th></tr>
         {% for n in f.numbers %}
         <tr><td class="num">{{ n.display }}</td><td>{{ n.label }}</td>
-            <td>{{ n.evidence }}{% if not n.traced %} <span class="untraced">not traced</span>{% endif %}</td></tr>
+            <td>{{ n.how }}</td>
+            <td>{{ n.sources }}{% if not n.traced %} <span class="untraced">not traced</span>{% endif %}</td></tr>
         {% endfor %}
       </table>
     </details>

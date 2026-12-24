@@ -26,8 +26,7 @@ def cited_ids(result: AnalysisResult, finding: int) -> list[str]:
     """The tool calls a finding cites, in the order it first cites them (finding is 1-based)."""
     ids: list[str] = []
     for ref in result.findings[finding - 1].numbers:
-        if ref.evidence not in ids:
-            ids.append(ref.evidence)
+        ids += [s for s in ref.sources if s not in ids]
     return ids
 
 

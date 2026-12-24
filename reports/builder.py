@@ -30,6 +30,7 @@ from core.naming import learn
 from dashboard.tables import finding_tables, humanize, tables_html
 from dashboard.charts import build_figure, chart_rows, plotly_config, unit_for
 from reports.style import BASE_CSS, font_css
+from core.provenance import trace_all
 from schemas.report import ChartSpec, ReportDraft
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -64,6 +65,7 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
     story = getattr(run, "story", None) or {}   # combined story mode: {finding: (role label, link sentence)}
     for n in keep:
         f = run.result.findings[n - 1]
+        traces = trace_all(f.numbers, results)
         spec = charts.get(n)
         html = chart_html(spec, results, state.context, first_chart) if spec else ""
         if spec and "<div" in html:
@@ -74,10 +76,11 @@ def build_report(state, draft: ReportDraft, numbers: list[ReportNumber], keep: l
             "tables": [tables_html(finding_tables(f, results, state.context))],
             "confidence_key": f.confidence, "chart": html, "chart_source": spec.source if spec else "",
             "numbers": [{"display": format_value(r.value, unit_from_label(r.label)), "label": r.label,
-                         "evidence": r.evidence, "traced": (n, str(r.value)) not in failed} for r in f.numbers],
+                         "evidence": r.evidence, "traced": (n, str(r.value)) not in failed,
+                         "sources": ", ".join(r.sources), "how": t.how} for r, t in zip(f.numbers, traces)],
         })
 
-    cited = {r.evidence for n in keep for r in run.result.findings[n - 1].numbers}
+    cited = {s for n in keep for r in run.result.findings[n - 1].numbers for s in r.sources}
     appendix = [{"id": c.call_id, "tool": c.name, "args": c.args, "sql": c.result.sql,
                  "cited": c.call_id in cited, "error": c.result.error} for c in run.tool_calls]
 

@@ -239,11 +239,13 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
 ]}
 
 
-def run_tool(name: str, args: dict, context: DatasetContext, db_path: Path | None = None, logger=None) -> ToolResult:
+def run_tool(name: str, args: dict, context: DatasetContext, db_path: Path | None = None, logger=None,
+             call_id: str = "") -> ToolResult:
     """
     Validate the arguments, run the tool read-only, and log it. Never raises for
     a bad request: the problem comes back in result.error, written so the AI
-    (or you) can correct the call and try again.
+    (or you) can correct the call and try again. The log keeps the call's id (t3) and
+    its rows, so any number in a finding can be checked later from the log alone.
     """
     started = time.perf_counter()
     tool = TOOLS.get(name)
@@ -262,8 +264,9 @@ def run_tool(name: str, args: dict, context: DatasetContext, db_path: Path | Non
 
     if logger:
         logger.log(
-            "tool_call", tool=name, args=args, seconds=round(time.perf_counter() - started, 3),
-            sql=result.sql, row_count=result.row_count, summary=result.summary, note=result.note, error=result.error,
+            "tool_call", call_id=call_id, tool=name, args=args, seconds=round(time.perf_counter() - started, 3),
+            sql=result.sql, row_count=result.row_count, summary=result.summary,
+            columns=result.columns, rows=result.rows, note=result.note, error=result.error,
         )
     return result
 
