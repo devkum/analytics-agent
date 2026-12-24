@@ -12,6 +12,9 @@ schemas/analysis.py: the agreed shapes for the analytics agent.
                   the id of the tool call (t1, t2, ...) that produced it, so code
                   can check the number really is in that result.
 
+A number that is a simple calculation on results (a difference, a share) carries that
+calculation too, so code can repeat it and the app can show it: 193 - 107 = 86.
+
 The Field descriptions are sent to Claude as part of the schema, so they are
 also instructions.
 """
@@ -73,10 +76,42 @@ class AnalysisPlan(BaseModel):
     analyst_notes: str = Field(default="", description="Leave this empty: the human reviewer fills it in.")
 
 
+# The five simple calculations a number may come from. Claude names the calculation and its inputs;
+# code checks the inputs against the tool results and does the arithmetic itself (core/provenance.py).
+Operation = Literal["difference", "percent_change", "share", "ratio", "sum"]
+CALCULATED = "calculated"   # evidence for an input that is itself a calculated number listed earlier
+
+
+class CalcInput(BaseModel):
+    value: float = Field(description="The input number exactly as it appears in the tool result.")
+    evidence: str = Field(description=(
+        "The id of the tool call whose result contains this input, e.g. 't3'. Write 'calculated' if it is a "
+        "calculated number listed earlier in the same numbers list."))
+
+
+class Calculation(BaseModel):
+    operation: Operation = Field(description=(
+        "difference: first minus second. percent_change: from first to second, in %. share: first as a % of second. "
+        "ratio: first divided by second. sum: all inputs added up."))
+    inputs: list[CalcInput] = Field(min_length=2, max_length=12, description=(
+        "The inputs in order: exactly two, or two or more for sum."))
+
+
 class NumberRef(BaseModel):
     value: float = Field(description="The number as it appears in the tool result (you may round it slightly).")
     label: str = Field(description="What the number is, e.g. 'Pune revenue change, Nov vs Oct (currency)'.")
-    evidence: str = Field(description="The id of the tool call whose result contains this number, e.g. 't3'.")
+    evidence: str = Field(description=(
+        "The id of the tool call whose result contains this number, e.g. 't3'. For a calculated number, the id "
+        "of the tool call its first input comes from."))
+    calculation: Calculation | None = Field(default=None, description=(
+        "Only when no tool result contains the number itself: the one simple calculation that gives it. Code "
+        "repeats the calculation and rejects the number if it does not match."))
+
+    @property
+    def sources(self) -> list[str]:
+        """Every tool call this number rests on: its own evidence, plus its calculation's inputs."""
+        ids = [self.evidence] + [i.evidence for i in (self.calculation.inputs if self.calculation else [])]
+        return [i for i in dict.fromkeys(ids) if i != CALCULATED]
 
 
 class Finding(BaseModel):
@@ -112,12 +147,15 @@ class AnalysisResult(BaseModel):
         "Plan steps or analyst instructions you did not get to, for example because you ran out of tool calls. "
         "Copy their wording. Leave empty if you covered everything."
     ))
+    other_numbers: list[NumberRef] = Field(default_factory=list, description=(
+        "Every number written in answer, caveats or not_established that is not already listed in a finding, "
+        "with its evidence."))
 
 
 class ProvenanceIssue(BaseModel):
-    """A number in a finding that code could not trace back to a tool result (or a writing problem)."""
+    """A number that code could not trace back to a tool result (or a writing problem)."""
 
-    finding: int          # 1-based finding number
+    finding: int          # 1-based finding number; 0 = the answer or the data notes
     value: float | str
     evidence: str
     problem: str

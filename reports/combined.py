@@ -22,7 +22,7 @@ from pathlib import Path
 
 from agents.analytics_agent import AgentRun, ToolCall
 from agents.report_agent import fill
-from schemas.analysis import AnalysisResult, ProvenanceIssue
+from schemas.analysis import CALCULATED, AnalysisResult, ProvenanceIssue
 from schemas.report import ReportDraft
 
 
@@ -30,7 +30,9 @@ def _rekey(finding, prefix: str):
     """A copy of a finding whose evidence ids carry the analysis prefix (t3 -> a2.t3)."""
     f = finding.model_copy(deep=True)
     for ref in f.numbers:
-        ref.evidence = prefix + ref.evidence
+        for source in [ref, *(ref.calculation.inputs if ref.calculation else [])]:
+            if source.evidence != CALCULATED:
+                source.evidence = prefix + source.evidence
     return f
 
 

@@ -22,6 +22,8 @@ The analysis:
      -- checkpoint 3: you edit the plan, then approve_plan()
   6. run_analysis       the agent loop: Claude picks tools, code runs them,
                         findings come back with every number checked
+     -- any time: question a finding. Claude checks it again and may propose a
+        correction; you accept_correction() or reject_correction()
 
 Charts and the report:
   7. propose_charts     Claude picks a chart per finding, code checks and draws it;
@@ -37,13 +39,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import config
-from agents import analytics_agent, report_agent, viz_agent
+from agents import analytics_agent, report_agent, review_agent, viz_agent
 from agents.report_agent import ReportNumber
 from agents.quality_agent import explain_issues
 from agents.semantic_agent import propose_context
 from agents.transform_agent import propose_cleaning
 from core import cleaning, database, dq_checks, ingestion
 from core.logger import RunLogger
+from core.provenance import check_findings
 from core.semantic_checks import check_context
 from dashboard.kpis import KPI, kpi_cards
 from schemas.analysis import AnalysisPlan
@@ -328,6 +331,60 @@ def continue_analysis(state: RunState, llm, extra: int | None = None, on_event=N
                                       state.logger, on_event)
     state.charts, state.report_draft, state.report_path, state.slides_path = {}, None, None, None
     return run
+
+
+def question_finding(state: RunState, llm, finding: int, question: str, model: str, on_event=None) -> review_agent.Review:
+    """'Question this': Claude checks one finding again. Nothing changes until you accept a correction."""
+    return review_agent.question_finding(state.analysis, finding, question, state.context, llm, model, state.db_path,
+                                         state.logger, on_event)
+
+
+def accept_correction(state: RunState, review: review_agent.Review) -> bool:
+    """
+    You accepted a proposed correction: put it in the findings, check every number again, and redo
+    what was built on the old version. The finding's chart becomes code's default for its (new)
+    source, because the old chart's title may state the old conclusion. The report's words are
+    cleared. Returns True if there was a report draft, so the app can write it again.
+    """
+    run = state.analysis
+    if review.status != "proposed" or not any(r is review for r in run.reviews):
+        raise ValueError("There is no open correction to accept.")
+    if run.result.findings[review.finding - 1] != review.before:
+        review.status = "superseded"
+        raise ValueError("This finding has changed since you questioned it. Question it again.")
+
+    answer_before = run.result.answer
+    run.result = review_agent.apply_correction(run.result, review.finding, review.result)
+    run.tool_calls += review.tool_calls      # the new queries become part of the analysis's evidence
+    run.cap += len(review.tool_calls)        # and don't use up its own allowance
+    run.provenance = check_findings(run.result, run.results_by_id) + analytics_agent.writing_issues(run.result)
+    run.message = analytics_agent.check_message(run.provenance)
+    review.status = "accepted"
+    for other in run.reviews:                # written against the findings as they were: ask again
+        if other.status == "proposed":
+            other.status = "superseded"
+
+    had_chart = state.charts.pop(review.finding, None) is not None
+    if had_chart:
+        spec = viz_agent.fallback_spec(run.result, review.finding, run.results_by_id, run.plan.question_type)
+        if spec is not None:
+            state.charts = dict(sorted({**state.charts, review.finding: spec}.items()))
+    had_draft = state.report_draft is not None
+    state.report_draft, state.report_path, state.slides_path = None, None, None
+    state.report_numbers, state.report_problems = [], []
+    state.combined_paths = None
+    state.logger.log("correction_accepted", review=review.number, finding=review.finding, question=review.question,
+                     reason=review.result.explanation, before=review.before.model_dump(), after=review.after.model_dump(),
+                     answer_before=answer_before, answer_after=run.result.answer,
+                     provenance_issues=[i.model_dump() for i in run.provenance])
+    return had_draft
+
+
+def reject_correction(state: RunState, review: review_agent.Review) -> None:
+    """You kept the original finding. The proposal stays in the log."""
+    review.status = "rejected"
+    state.logger.log("correction_rejected", review=review.number, finding=review.finding, question=review.question,
+                     proposed=review.after.model_dump() if review.after else None)
 
 
 # ---------------------------------------------------------------------------

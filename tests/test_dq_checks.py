@@ -122,3 +122,33 @@ def test_quality_score_formula(con):
     assert report.total_cells == 36
     assert report.weighted_bad_cells == 3.0
     assert report.quality_score == round(100 * (1 - 3.0 / 36), 2)
+
+
+def payments(extra: str = ""):
+    """1,000 orders, 20 of them paid in two parts, in the shape of the public Olist payments file."""
+    con = duckdb.connect()
+    con.execute(f"""CREATE TABLE payments AS
+        SELECT 'O' || (CASE WHEN r < 1000 THEN r ELSE r - 1000 END) AS order_id,
+               CASE WHEN r < 1000 THEN 1 ELSE 2 END AS payment_number, r * 1.5 AS amount FROM range(1020) t(r)""")
+    if extra:
+        con.execute(extra)
+    return con
+
+
+def test_an_id_that_repeats_with_line_numbers_is_not_a_duplicate():
+    """An order paid in two parts has payment 1 and payment 2: the id repeats on purpose."""
+    con = payments()
+    profile = profile_table(con, "payments")
+    assert dq_checks.line_number_column(con, profile, "order_id") == "payment_number"
+    assert dq_checks.check_duplicate_keys(con, profile) == []
+    assert dq_checks.owner_tables(con, [profile]) == {}      # and the table doesn't own order_id
+
+
+def test_real_duplicates_are_still_found():
+    # The same payment number twice for one order: the line number no longer explains the repeats.
+    con = payments("INSERT INTO payments VALUES ('O1', 2, 999.0)")
+    assert dq_checks.check_duplicate_keys(con, profile_table(con, "payments"))
+    # A quantity is a whole number too, but it doesn't run 1, 2, 3 within each id.
+    con = duckdb.connect()
+    con.execute("CREATE TABLE orders AS SELECT 'O' || (r % 1000) AS order_id, (r % 7) + 1 AS quantity FROM range(1020) t(r)")
+    assert dq_checks.check_duplicate_keys(con, profile_table(con, "orders"))[0].rows_affected == 20

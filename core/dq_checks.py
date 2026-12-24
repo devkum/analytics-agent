@@ -10,7 +10,9 @@ find what to check from the data itself (column types and names):
 
   nulls            empty cells in any column
   duplicate_rows   rows that are exact copies of another row
-  duplicate_keys   the same id with different details (e.g. two versions of order O000123)
+  duplicate_keys   the same id with different details (e.g. two versions of order O000123). Not
+                   raised when a line number tells the rows apart: an order paid in two parts has
+                   payment 1 and payment 2, which is how the table is meant to look
   negative_values  numbers below zero (may be valid, e.g. refunds, so medium severity)
   outliers         numbers wildly larger than almost all others (more than 5x the 99th percentile)
   unusual_values   statistically unusual numbers, by two standard rules that must agree:
@@ -108,19 +110,58 @@ def check_duplicate_rows(con, profile: TableProfile) -> list[DQIssue]:
     )]
 
 
+# How sure we want to be that a column is a line number before trusting it.
+LINE_NUMBER_SHARE = 0.99      # share of ids whose lines must run 1, 2, 3...
+MIN_REPEATED_IDS = 10         # with fewer repeated ids than this, a match could be luck
+
+
+def line_number_column(con, profile: TableProfile, key: str) -> str | None:
+    """
+    The column that numbers the lines within each id, if there is one: payment_sequential in a
+    payments table, line 1 and line 2 of an invoice. The id then repeats on purpose, and the
+    row's real key is the pair (id, line number).
+
+    Decided from the values, not the column's name. For a whole-number column, code checks that
+      - no id has the same number twice, and
+      - for at least 99% of all ids, and of the ids that repeat, the numbers run 1, 2, 3...
+    A quantity or a price fails this, so a genuine duplicate id is still reported.
+    """
+    t, k = profile.table_name, q(key)
+    for col in profile.columns:
+        if col.name == key or is_id_column(col.name) or "INT" not in col.data_type.upper():
+            continue
+        c = q(col.name)
+        repeated, clashes, in_order, repeated_in_order, ids = con.execute(f"""
+            SELECT COUNT(*) FILTER (WHERE lines > 1),
+                   COUNT(*) FILTER (WHERE different < lines),
+                   COUNT(*) FILTER (WHERE runs),
+                   COUNT(*) FILTER (WHERE runs AND lines > 1),
+                   COUNT(*)
+            FROM (SELECT COUNT(*) AS lines, COUNT(DISTINCT {c}) AS different,
+                         MIN({c}) = 1 AND MAX({c}) = COUNT(*) AS runs
+                  FROM (SELECT DISTINCT * FROM {t}) WHERE {k} IS NOT NULL GROUP BY {k})""").fetchone()
+        if (repeated >= MIN_REPEATED_IDS and clashes == 0 and in_order >= LINE_NUMBER_SHARE * ids
+                and repeated_in_order >= LINE_NUMBER_SHARE * repeated):
+            return col.name
+    return None
+
+
 def key_column(con, profile: TableProfile) -> str | None:
     """
     The table's key (its "row id"): the first column, if its name ends in _id
     and at least 95% of rows have their own value. Exact duplicate rows are
     ignored when counting, since they are reported separately. Else None.
+    An id whose rows are told apart by a line number is not a key on its own, so that is None too.
     """
     first = profile.columns[0]
     if not is_id_column(first.name) or profile.row_count == 0:
         return None
     distinct_rows = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {profile.table_name})").fetchone()[0]
-    if first.distinct_count >= 0.95 * distinct_rows:
-        return first.name
-    return None
+    if first.distinct_count < 0.95 * distinct_rows:
+        return None
+    if first.distinct_count < distinct_rows and line_number_column(con, profile, first.name):
+        return None
+    return first.name
 
 
 def check_duplicate_keys(con, profile: TableProfile) -> list[DQIssue]:

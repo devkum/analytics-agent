@@ -7,5 +7,6 @@ Pydantic models: the agreed shape of everything passed between steps. If an agen
 | `context.py` | Table profiles and the semantic layer (tables, joins, metrics, dimensions) |
 | `quality.py` | Data quality issues, the report and score, and cleaning steps |
 | `analysis.py` | The analysis plan, statistical checks, findings and confidence levels |
+| `review.py` | The verdict on a questioned finding, and its correction |
 | `report.py` | Chart picks and the report draft |
 | `story.py` | The storyline of a combined report |

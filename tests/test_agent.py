@@ -27,7 +27,7 @@ BY_CITY = {**COMPARE, "dimension": "city"}
 
 
 def findings(numbers: list[dict], headline: str = "Revenue rose 50%.", detail: str = "") -> dict:
-    return {"answer": "Revenue rose 50% because Delhi grew.", "caveats": ["Tiny sample."],
+    return {"answer": "Revenue rose because Delhi grew.", "caveats": ["Tiny sample."],
             "not_established": ["Why Delhi grew: the data has no marketing information."], "next_questions": [],
             "findings": [{"headline": headline, "detail": detail,
                           "numbers": numbers, "confidence": "established"}]}
@@ -201,3 +201,36 @@ def test_continue_resumes_the_same_conversation(tiny_db, tiny_context, monkeypat
     assert resumed[0]["type"] == "tool_result" and resumed[0]["content"] == "Findings received."
     assert "Split it by city" in resumed[-1]["text"]
     assert run.provenance == [] and len(run.result.findings[0].numbers) == 3
+
+
+def test_each_kind_of_problem_gets_its_own_fix_chance(tiny_db, tiny_context):
+    """A formatting slip must not use up the chance to fix a number (this happened in a real run)."""
+    broken = {k: v for k, v in findings(GOOD).items() if k != "next_questions"}
+    unlisted = findings(GOOD, detail="Delhi reached 1,400.")
+    fixed = findings(GOOD + [{"value": 1400, "label": "Delhi, November", "evidence": "t2"}], detail="Delhi reached 1,400.")
+    llm = FakeLLM(turns=[
+        [tool("compare_periods", COMPARE), tool("breakdown_by", BY_CITY)],
+        [tool(SUBMIT, broken)], [tool(SUBMIT, unlisted)], [tool(SUBMIT, fixed)],
+    ])
+    run = run_analysis("Why?", PLAN, tiny_context, llm, "claude-haiku-5-5", tiny_db)
+    feedback = llm.chat_requests[3]["messages"][-1]["content"][0]["content"]
+    assert "'1,400' is written in the finding" in feedback and "It may be in the result of t2" in feedback
+    assert run.stopped == "submitted" and run.provenance == []
+
+
+def test_findings_are_kept_if_the_budget_ends_during_a_fix(tiny_db, tiny_context):
+    wrong = [{"value": 1600, "label": "November revenue", "evidence": "t1"}]
+    llm = FakeLLM(turns=[[tool("compare_periods", COMPARE)],
+                         [tool(SUBMIT, findings(wrong, headline="Revenue reached 1,600."))]], cost_per_call=0.5)
+    run = run_analysis("Why?", PLAN, tiny_context, llm, "claude-haiku-5-5", tiny_db)
+    assert run.stopped == "budget" and run.result is not None
+    assert run.provenance[0].value == 1600 and "last findings Claude handed in" in run.message
+
+
+def test_the_log_keeps_every_result_with_its_id(tiny_db, tiny_context, tmp_path):
+    from core.logger import RunLogger
+    logger = RunLogger(runs_dir=tmp_path)
+    llm = FakeLLM(turns=[[tool("breakdown_by", BY_CITY)], [tool(SUBMIT, findings([], headline="Revenue rose."))]])
+    run_analysis("Why?", PLAN, tiny_context, llm, "claude-haiku-5-5", tiny_db, logger)
+    call = next(e for e in map(json.loads, logger.path.read_text().splitlines()) if e["event"] == "tool_call")
+    assert call["call_id"] == "t1" and {r["segment"]: r["change"] for r in call["rows"]} == {"Delhi": 700, "Pune": -200}

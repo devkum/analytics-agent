@@ -18,7 +18,9 @@ Two parts:
                        sends back the result, trimmed, with an id like t3.
                     4. Repeat until Claude calls submit_findings, or a limit is hit.
                     5. Code checks every number in the findings against the
-                       cited tool result (core/provenance.py).
+                       cited tool result (core/provenance.py). Claude gets a
+                       separate chance to fix each kind of problem: the format,
+                       the numbers, the writing style.
 
                   Analogy: a junior analyst at a desk with a fixed set of
                   approved reports they can run. They choose which report to
@@ -179,6 +181,8 @@ class AgentRun:
     cap: int = 0          # This run's step cap (scales with the plan; Continue raises it)
     messages: list = field(default_factory=list)   # the whole conversation, kept so Continue can resume it
     system: str = ""
+    draft: tuple[AnalysisResult, list[ProvenanceIssue]] | None = None   # findings sent back for a fix, kept in case the run stops
+    reviews: list = field(default_factory=list)    # "Question this" checks (agents/review_agent.Review)
 
     @property
     def results_by_id(self) -> dict[str, ToolResult]:
@@ -310,6 +314,16 @@ def continue_analysis(run: AgentRun, extra: int, context: DatasetContext, llm, d
                "Finish the analysis. ")
             + "Then call submit_findings again with the COMPLETE set of findings: keep the earlier ones that still "
               "hold and add the new ones.")
+    # Fixes the reviewer accepted since then are news to Claude: without this it would hand the old version back.
+    fixed = [r for r in run.reviews if r.status == "accepted"]
+    if fixed:
+        text += ("\n\nThe reviewer questioned some findings and accepted these corrected versions. Use them, not your "
+                 "earlier wording (ids like q1t1 are the checks that were run, and you may cite them):\n"
+                 + "\n".join(r.after.model_dump_json() for r in fixed)
+                 + f"\nThe answer now reads: {run.result.answer}\nThe data notes now read: {json.dumps(run.result.caveats)}")
+    for r in run.reviews:
+        if r.status == "proposed":
+            r.status = "superseded"   # the findings are about to be rewritten, so this fix no longer fits
     owed = owed_results(run.messages, "Not run: the step cap was reached.")
     if run.messages and run.messages[-1]["role"] == "user" and isinstance(run.messages[-1]["content"], list):
         run.messages[-1]["content"].append({"type": "text", "text": text})   # never two user turns in a row
@@ -329,10 +343,13 @@ def agent_loop(run: AgentRun, context: DatasetContext, llm, db_path, logger, on_
     tools = tool_definitions()
     messages = run.messages
 
-    fix_rounds_left = 1      # one chance to fix findings that fail the checks
+    # One chance to fix each kind of problem. They are separate on purpose: a formatting slip must
+    # not use up the chance to fix a number.
+    fixes_left = {"format": 1, "numbers": 1, "writing": 1}
+    run.draft = None
     nudges_left = 1          # one reminder if Claude stops without submitting
     refusal_turns_left = 1   # one turn of refused tool calls after the step cap, then we stop
-    max_turns = run.turns + (run.cap - len(run.tool_calls)) + 5
+    max_turns = run.turns + (run.cap - len(run.tool_calls)) + 7
 
     while not run.stopped:
         if run.turns >= max_turns:
@@ -365,10 +382,9 @@ def agent_loop(run: AgentRun, context: DatasetContext, llm, db_path, logger, on_
         refused = False
         for req in requests:
             if req.name == SUBMIT:
-                reply = handle_submit(req, run, fix_rounds_left, log)
+                reply = handle_submit(req, run, fixes_left, log)
                 if run.stopped:
                     break  # accepted (or given up on): the loop ends
-                fix_rounds_left -= 1
                 replies.append(reply)
             elif len(run.tool_calls) >= run.cap:
                 refused = True
@@ -390,6 +406,11 @@ def agent_loop(run: AgentRun, context: DatasetContext, llm, db_path, logger, on_
             notes = [{"type": "text", "text": n} for n in limit_notes(run, llm)]
             messages.append({"role": "user", "content": replies + notes})
 
+    if run.stopped != "submitted" and run.draft is not None:
+        # The run stopped while Claude was still correcting its findings: show the last version, flagged.
+        run.result, run.provenance = run.draft
+        run.message += (" These are the last findings Claude handed in, before it finished correcting them. "
+                        + check_message(run.provenance))
     run.cost_usd += llm.total_cost_usd - cost_before
     if run.stopped == "submitted" and run.unanswered:
         run.message += f" {len(run.unanswered)} item(s) of the plan were not answered; you can continue the analysis."
@@ -404,7 +425,7 @@ def run_one_tool(req, said: str, run: AgentRun, context, db_path, logger, say) -
     call_id = f"t{len(run.tool_calls) + 1}"
     started = time.perf_counter()
     args = dict(req.input)
-    result = run_tool(req.name, args, context, db_path, logger)
+    result = run_tool(req.name, args, context, db_path, logger, call_id=call_id)
     run.tool_calls.append(ToolCall(call_id=call_id, name=req.name, args=args, result=result, reason=said))
     say("tool", {"call_id": call_id, "name": req.name, "args": args, "error": result.error,
                  "seconds": round(time.perf_counter() - started, 2)})
@@ -414,48 +435,79 @@ def run_one_tool(req, said: str, run: AgentRun, context, db_path, logger, say) -
     return reply
 
 
-def handle_submit(req, run: AgentRun, fix_rounds_left: int, log) -> dict:
+def format_problems(e: ValidationError) -> str:
+    """What didn't fit the required shape, in one line for Claude and the log."""
+    return "; ".join(f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()[:10])
+
+
+def writing_issues(result: AnalysisResult) -> list[ProvenanceIssue]:
+    """House style problems (no "I", no "% of the change", no filler), in the same shape as the number problems."""
+    return [ProvenanceIssue(finding=n, value="", evidence="", problem=f"Writing: {p}", severity="warning")
+            for n, p in finding_problems(result)]
+
+
+def check_message(issues: list[ProvenanceIssue]) -> str:
+    """One line on how the number check went."""
+    if not issues:
+        return "Every number was traced to a tool result."
+    errors = sum(1 for i in issues if i.severity == "error")
+    return f"{errors} number(s) could not be traced and {len(issues) - errors} warning(s); they are flagged below."
+
+
+def number_feedback(issues: list[ProvenanceIssue]) -> str:
+    """The number problems, written so Claude can fix them."""
+    listed = "\n".join(f"- {f'Finding {i.finding}' if i.finding else 'Answer or notes'}: {i.problem}" for i in issues)
+    return ("Code checked every number against the cited tool results and found problems:\n" + listed +
+            "\nFor each one: list it with the id of the tool result that contains it, or, if it is a simple "
+            "calculation, list it with its calculation and inputs. Numbers in the answer or the data notes go in "
+            "other_numbers. The hints are guesses by code: check them. If the number is wrong, correct it. If it "
+            "is not a measurement (a time window, for example), write it in words. If you need a number no result "
+            "contains, call a tool that returns it.\n")
+
+
+def writing_feedback(issues: list[ProvenanceIssue]) -> str:
+    listed = "\n".join(f"- {'Answer or notes' if i.finding == 0 else f'Finding {i.finding}'}: {i.problem}" for i in issues)
+    return "The writing breaks the house style:\n" + listed + "\nRewrite those parts.\n"
+
+
+def handle_submit(req, run: AgentRun, fixes_left: dict[str, int], log) -> dict:
     """
     Check a submit_findings call. If the findings are accepted (with any
     remaining problems flagged for the reviewer), run.stopped is set and the
-    loop ends. Otherwise returns the problems to send back to Claude.
+    loop ends. Otherwise returns the problems to send back to Claude, and uses
+    up the chance for that kind of problem (fixes_left).
     """
     try:
         result = AnalysisResult.model_validate(req.input)
     except ValidationError as e:
-        problems = "; ".join(f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()[:10])
+        problems = format_problems(e)
         log("findings_rejected", reason="format", problems=problems)
-        if fix_rounds_left > 0:
+        if fixes_left["format"] > 0:
+            fixes_left["format"] -= 1
             return {"type": "tool_result", "tool_use_id": req.id, "is_error": True,
                     "content": f"The findings did not fit the required format: {problems}. Fix and submit again."}
         run.stopped, run.message = "error", f"Findings were not in the required format: {problems}"
         return {}
 
     issues = check_findings(result, run.results_by_id)
-    # The house style (no "I", no "% of the change", no filler) is checked in the same round.
-    writing = [ProvenanceIssue(finding=n, value="", evidence="", problem=f"Writing: {p}", severity="warning")
-               for n, p in finding_problems(result)]
-    if (issues or writing) and fix_rounds_left > 0:
+    writing = writing_issues(result)
+    if (issues and fixes_left["numbers"] > 0) or (writing and fixes_left["writing"] > 0):
         log("findings_rejected", reason="provenance" if issues else "writing",
             issues=[i.model_dump() for i in issues + writing])
         content = ""
         if issues:
-            listed = "\n".join(f"- Finding {i.finding}: {i.problem}" for i in issues)
-            content += ("Code checked every number against the cited tool results and found problems:\n" + listed +
-                        "\nCorrect the numbers or their evidence ids (or remove the number from the text). "
-                        "If you need a number no result contains, call a tool that returns it.\n")
+            fixes_left["numbers"] -= 1
+            content += number_feedback(issues)
         if writing:
-            listed = "\n".join(f"- {'Answer or notes' if i.finding == 0 else f'Finding {i.finding}'}: {i.problem}"
-                                for i in writing)
-            content += "The writing breaks the house style:\n" + listed + "\nRewrite those parts.\n"
+            fixes_left["writing"] -= 1
+            content += writing_feedback(writing)
+        run.draft = (result, issues + writing)
         return {"type": "tool_result", "tool_use_id": req.id, "is_error": True,
                 "content": content + "Then call submit_findings again."}
     issues += writing
 
-    run.result, run.provenance = result, issues
+    run.result, run.provenance, run.draft = result, issues, None
     run.stopped = "submitted"
-    errors = sum(1 for i in issues if i.severity == "error")
-    run.message = ("Every number was traced to a tool result." if not issues else
-                   f"{errors} number(s) could not be traced and {len(issues) - errors} warning(s); they are flagged below.")
+    run.message = check_message(issues)
     log("findings_submitted", result=result.model_dump(), provenance_issues=[i.model_dump() for i in issues])
     return {}

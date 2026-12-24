@@ -15,8 +15,7 @@ wrote it, not a chatbot:
   - none of the filler phrases that make text sound machine-written
 
 style_problems() returns one plain sentence per problem. The analytics agent
-gets them back with its findings and one chance to rewrite (the same fix round
-as for untraced numbers); the report agent gets them in its retry. Anything
+gets them back with its findings and one chance to rewrite; the report agent gets them in its retry. Anything
 left is shown to the reviewer, who decides.
 
 Analogy: the style guide an editor checks a board paper against before it goes out.

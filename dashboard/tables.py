@@ -129,8 +129,7 @@ def cited_ids(finding) -> list[str]:
     """The tool call ids a finding cites, in the order it first cites them."""
     seen = []
     for ref in finding.numbers:
-        if ref.evidence not in seen:
-            seen.append(ref.evidence)
+        seen += [s for s in ref.sources if s not in seen]
     return seen
 
 

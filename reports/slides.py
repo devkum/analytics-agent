@@ -854,7 +854,7 @@ def finding_slide(deck: Deck, state, n: int, spec: ChartSpec | None) -> None:
     run = state.analysis
     f = run.result.findings[n - 1]
     results = run.results_by_id
-    sources = ", ".join(sorted({r.evidence for r in f.numbers}))
+    sources = ", ".join(sorted({s for r in f.numbers for s in r.sources}))
     role, link = (getattr(run, "story", None) or {}).get(n, ("", ""))   # combined story mode only
     slide = deck.content(f.headline, source=f"Source: Reconclave, run {state.run_id}. Every number traced by "
                                             f"code to tool results {sources or 'n/a'}.",
